@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     # Hard deadline for all outside lookups together; a slow one is skipped.
     fast_check_budget_s: float = 1.0
 
+    # Layer 3 deep scan (urlscan.io). Scans take 10-30 s.
+    urlscan_timeout_s: float = 10.0
+    urlscan_country: str = ""  # e.g. "in" to scan from India (if your urlscan plan allows it)
+    deep_scan_first_poll_s: float = 10.0
+    deep_scan_poll_interval_s: float = 3.0
+    deep_scan_timeout_s: float = 120.0
+    deep_scan_reuse_s: int = 24 * 3600
+
     # How long cached verdicts live.
     ttl_safe_s: int = 24 * 3600
     ttl_suspicious_s: int = 6 * 3600
