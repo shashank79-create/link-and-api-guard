@@ -1,0 +1,63 @@
+"""Link & APK Guard backend: fast link check API.
+
+Run:  uvicorn app.main:app --reload   (from backend/)
+"""
+
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from .checker import Checker, CheckResult
+from .config import get_settings
+from .services.rdap import RdapClient
+from .services.safe_browsing import SafeBrowsingClient
+from .threat_db import ThreatDB
+from .url_guard import UrlRejected
+
+
+class CheckRequest(BaseModel):
+    url: str = Field(..., max_length=4096, description="The link the user tapped.")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    http = httpx.AsyncClient(headers={"User-Agent": "link-apk-guard/0.1"})
+    db = ThreatDB(settings.database_path)
+    sb = SafeBrowsingClient(http, settings.google_safe_browsing_api_key, settings.safe_browsing_timeout_s)
+    rdap = RdapClient(http, settings.rdap_timeout_s)
+    app.state.checker = Checker(settings, db, sb.lookup, rdap.domain_age_days)
+    app.state.safe_browsing_enabled = sb.enabled
+    try:
+        yield
+    finally:
+        await http.aclose()
+        db.close()
+
+
+app = FastAPI(title="Link & APK Guard", version="0.1.0", lifespan=lifespan)
+
+
+@app.get("/health")
+async def health(request: Request) -> dict:
+    return {"status": "ok", "safe_browsing": request.app.state.safe_browsing_enabled}
+
+
+@app.post("/v1/check", response_model=CheckResult)
+async def check(body: CheckRequest, request: Request) -> CheckResult:
+    try:
+        return await request.app.state.checker.check(body.url)
+    except UrlRejected as e:
+        raise HTTPException(status_code=422, detail={"code": e.code, "message": e.message}) from e
+
+
+@app.get("/v1/blocklist")
+async def blocklist(request: Request, since: float = 0.0) -> dict:
+    """Hosts added since `since` (unix time). The phone pulls this daily."""
+    items = request.app.state.checker.db.blocklist_since(since)
+    return {"generated_at": time.time(), "hosts": items}

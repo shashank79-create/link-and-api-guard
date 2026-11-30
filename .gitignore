@@ -1,0 +1,42 @@
+# Secrets
+.env
+*.env
+!.env.example
+*.keystore
+*.jks
+local.properties
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+*.db
+*.sqlite3
+
+# ML data and model artifacts (large; document sources instead)
+ml/data/*
+!ml/data/README.md
+ml/models/*
+!ml/models/.gitkeep
+
+# Android / Gradle
+.gradle/
+build/
+captures/
+.idea/
+*.iml
+.externalNativeBuild/
+.cxx/
+
+# Never commit samples
+*.apk
+*.aab
+samples/
+
+# OS / Office
+.DS_Store
+Thumbs.db
+~$*
