@@ -24,5 +24,5 @@ Risk score 0–100: under 30 Safe, 30–70 Suspicious, over 70 Dangerous.
 
 ## MVP scope
 
-Link interception, layered check, urlscan deep scan, explainable verdict screen, shared threat DB with daily blocklist push, APK pre-install scanner.
+Link interception,layered check, urlscan deep scan, explainable verdict screen, shared threat DB with daily blocklist push, APK pre-install scanner.
 Stretch: Safe Mode WebView, multilingual scam-text NLP, installed-app audit.
