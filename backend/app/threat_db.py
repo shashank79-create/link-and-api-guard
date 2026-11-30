@@ -28,6 +28,20 @@ CREATE TABLE IF NOT EXISTS blocked_hosts (
     added_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_blocked_added ON blocked_hosts(added_at);
+CREATE TABLE IF NOT EXISTS deep_scans (
+    scan_id      TEXT PRIMARY KEY,   -- our id, given to the phone
+    url_hash     TEXT NOT NULL,
+    urlscan_uuid TEXT,               -- never sent to the phone
+    status       TEXT NOT NULL,      -- pending | done | failed
+    fast_score   INTEGER NOT NULL,
+    fast_reasons TEXT NOT NULL,
+    result       TEXT,               -- JSON of the finished verdict
+    error_code   TEXT,
+    error        TEXT,
+    created_at   REAL NOT NULL,
+    polled_at    REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_deep_hash ON deep_scans(url_hash, created_at);
 """
 
 
@@ -96,3 +110,54 @@ class ThreatDB:
                 "SELECT host, added_at FROM blocked_hosts WHERE added_at>? ORDER BY added_at", (since,)
             ).fetchall()
         return [{"host": h, "added_at": a} for h, a in rows]
+
+    # --- deep scans -------------------------------------------------------
+
+    _DEEP_COLS = ("scan_id", "url_hash", "urlscan_uuid", "status", "fast_score", "fast_reasons",
+                  "result", "error_code", "error", "created_at", "polled_at")
+
+    def _deep_row(self, row) -> dict | None:
+        if not row:
+            return None
+        d = dict(zip(self._DEEP_COLS, row))
+        d["fast_reasons"] = json.loads(d["fast_reasons"])
+        d["result"] = json.loads(d["result"]) if d["result"] else None
+        return d
+
+    def create_deep_scan(self, scan_id: str, url_hash: str, fast_score: int, fast_reasons: list[str]) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO deep_scans (scan_id, url_hash, status, fast_score, fast_reasons, created_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (scan_id, url_hash, "pending", fast_score, json.dumps(fast_reasons), time.time()),
+            )
+            self._conn.commit()
+
+    def get_deep_scan(self, scan_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT {','.join(self._DEEP_COLS)} FROM deep_scans WHERE scan_id=?", (scan_id,)
+            ).fetchone()
+        return self._deep_row(row)
+
+    def recent_deep_scan(self, url_hash: str, max_age_s: float) -> dict | None:
+        """Latest pending or finished scan of this URL, to avoid re-scanning."""
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT {','.join(self._DEEP_COLS)} FROM deep_scans "
+                "WHERE url_hash=? AND status IN ('pending','done') AND created_at>? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (url_hash, time.time() - max_age_s),
+            ).fetchone()
+        return self._deep_row(row)
+
+    def update_deep_scan(self, scan_id: str, **fields) -> None:
+        allowed = {"urlscan_uuid", "status", "result", "error_code", "error", "polled_at"}
+        if not fields or not set(fields) <= allowed:
+            raise ValueError(f"bad fields: {set(fields) - allowed}")
+        if "result" in fields and fields["result"] is not None:
+            fields["result"] = json.dumps(fields["result"])
+        sets = ",".join(f"{k}=?" for k in fields)
+        with self._lock:
+            self._conn.execute(f"UPDATE deep_scans SET {sets} WHERE scan_id=?", (*fields.values(), scan_id))
+            self._conn.commit()
