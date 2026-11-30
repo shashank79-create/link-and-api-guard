@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from .checker import Checker, CheckResult
 from .config import get_settings
+from .model import load_model
 from .services.rdap import RdapClient
 from .services.safe_browsing import SafeBrowsingClient
 from .threat_db import ThreatDB
@@ -31,8 +32,10 @@ async def lifespan(app: FastAPI):
     db = ThreatDB(settings.database_path)
     sb = SafeBrowsingClient(http, settings.google_safe_browsing_api_key, settings.safe_browsing_timeout_s)
     rdap = RdapClient(http, settings.rdap_timeout_s)
-    app.state.checker = Checker(settings, db, sb.lookup, rdap.domain_age_days)
+    model = load_model(settings.model_path)
+    app.state.checker = Checker(settings, db, sb.lookup, rdap.domain_age_days, model=model)
     app.state.safe_browsing_enabled = sb.enabled
+    app.state.model_loaded = model is not None
     try:
         yield
     finally:
@@ -45,7 +48,11 @@ app = FastAPI(title="Link & APK Guard", version="0.1.0", lifespan=lifespan)
 
 @app.get("/health")
 async def health(request: Request) -> dict:
-    return {"status": "ok", "safe_browsing": request.app.state.safe_browsing_enabled}
+    return {
+        "status": "ok",
+        "safe_browsing": request.app.state.safe_browsing_enabled,
+        "ml_model": request.app.state.model_loaded,
+    }
 
 
 @app.post("/v1/check", response_model=CheckResult)

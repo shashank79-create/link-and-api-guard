@@ -21,6 +21,7 @@ ml/data/*
 !ml/data/README.md
 ml/models/*
 !ml/models/.gitkeep
+!ml/models/*.metrics.json
 
 # Android / Gradle
 .gradle/

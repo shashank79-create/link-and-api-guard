@@ -55,4 +55,4 @@ When an ML model exists it plugs in through `scoring.UrlModel`; the model alone 
 
 - Layer 3 deep scan (urlscan.io), APK endpoint (VirusTotal / Androguard), user reports + review queue
 - Redis cache, Postgres, rate limiting, auth between app and backend
-- Real ML model (see `ml/`)
+- Better ML training data: safe URLs with paths and subdomains (see `ml/README.md`)

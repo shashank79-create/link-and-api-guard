@@ -124,6 +124,57 @@ class UrlFeatures:
         }
 
 
+COMMON_TLDS = {"com", "org", "net", "edu", "gov", "in", "co.in", "uk", "co.uk", "de", "io"}
+_VOWELS = set("aeiou")
+
+
+def registered_domain_of(host: str) -> str:
+    h = host.lower().rstrip(".")
+    if re.fullmatch(r"[\d.]+", h) or ":" in h:
+        return h
+    return split_domain(h).registered or h
+
+
+def domain_features(host: str) -> dict[str, float]:
+    """Features of the registered domain only (e.g. "python.org"), for the ML model.
+
+    Deliberately ignores scheme, path, query AND subdomains. In the training
+    data (UCI PhiUSIIL) every safe URL is a bare https homepage and 97% have no
+    subdomain besides "www", so any of those would teach the model that "has a
+    path" or "has a subdomain" means phishing. Subdomain and path tricks are
+    left to the rules in rules.py / scoring.py.
+    """
+    reg = registered_domain_of(host)
+    is_ip = bool(re.fullmatch(r"[\d.]+", reg)) or ":" in reg
+    parts = DomainParts("", reg, "") if is_ip else split_domain(reg)
+    label = parts.domain
+    digits = sum(c.isdigit() for c in label)
+    letters = [c for c in label if c.isalpha()]
+    label_tokens = set(tokens(label))
+    tld_last = parts.suffix.rsplit(".", 1)[-1] if parts.suffix else ""
+    return {
+        "domain_length": len(reg),
+        "label_length": len(label),
+        "num_hyphens": label.count("-"),
+        "num_digits": digits,
+        "digit_ratio": digits / len(label) if label else 0.0,
+        "max_digit_run": max((len(m) for m in re.findall(r"\d+", label)), default=0),
+        "max_consonant_run": max((len(m) for m in re.findall(r"[bcdfghjklmnpqrstvwxyz]+", label)), default=0),
+        "vowel_ratio": (sum(c in _VOWELS for c in letters) / len(letters)) if letters else 0.0,
+        "label_entropy": shannon_entropy(label),
+        "is_ip": float(is_ip),
+        "is_punycode": float("xn--" in reg),
+        "suspicious_tld": float(tld_last in SUSPICIOUS_TLDS),
+        "common_tld": float(parts.suffix in COMMON_TLDS),
+        "suffix_labels": float(parts.suffix.count(".") + 1) if parts.suffix else 0.0,
+        "keyword_hits": float(sum(k in label_tokens for k in PHISHING_KEYWORDS)),
+        "keyword_substring_hits": float(sum(k in label for k in PHISHING_KEYWORDS if len(k) >= 4)),
+    }
+
+
+DOMAIN_FEATURE_NAMES = tuple(domain_features("example.com").keys())
+
+
 def extract_features(u: NormalizedUrl) -> UrlFeatures:
     parts = split_domain(u.host)
     sub_labels = [s for s in parts.subdomain.split(".") if s] if not u.is_ip_host else []

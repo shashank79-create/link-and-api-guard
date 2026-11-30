@@ -9,13 +9,17 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_DIR / ".env", extra="ignore", protected_namespaces=("settings_",)
+    )
 
     google_safe_browsing_api_key: str = ""
     urlscan_api_key: str = ""
     virustotal_api_key: str = ""
 
     database_path: Path = BACKEND_DIR / "guard.db"
+    # Trained by ml/train_url_model.py. Missing file = rules only.
+    model_path: Path = BACKEND_DIR.parent / "ml" / "models" / "url_domain_model.joblib"
 
     # Outside lookups must fit the ~1 second fast-check budget.
     safe_browsing_timeout_s: float = 1.5

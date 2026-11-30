@@ -71,7 +71,7 @@ class FakeModel:
     def __init__(self, p):
         self.p = p
 
-    def predict_proba(self, f):
+    def predict_proba(self, u, f):
         return self.p
 
 

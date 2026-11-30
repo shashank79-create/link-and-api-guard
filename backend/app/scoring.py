@@ -26,7 +26,7 @@ def verdict_for(score: int) -> Verdict:
 class UrlModel(Protocol):
     """Optional ML model. Returns P(phishing) in [0, 1]."""
 
-    def predict_proba(self, features: UrlFeatures) -> float: ...
+    def predict_proba(self, u: NormalizedUrl, features: UrlFeatures) -> float: ...
 
 
 @dataclass
@@ -103,12 +103,12 @@ def score(
     rule_score = min(sum(h.weight for h in hits), 100)
 
     if model is not None:
-        p = max(0.0, min(1.0, model.predict_proba(f)))
+        p = max(0.0, min(1.0, model.predict_proba(u, f)))
         # Rules catch India-specific lures the model never saw; the model catches
         # generic patterns. Take the stronger signal, averaged with the other.
         total = round(max(rule_score, 100 * p) * 0.7 + min(rule_score, 100 * p) * 0.3)
         if p >= 0.8:
-            hits.append(RuleHit("ml_high", int(100 * p), "Our model finds this link's pattern typical of phishing."))
+            hits.append(RuleHit("ml_high", int(100 * p), "The website name looks like the throwaway names scam sites use."))
     else:
         total = rule_score
 
