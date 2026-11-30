@@ -9,12 +9,14 @@ import time
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .checker import Checker, CheckResult
 from .config import get_settings
+from .deep_scanner import DeepScanner, DeepScanStatus
 from .model import load_model
+from .services.urlscan import UrlscanClient
 from .services.rdap import RdapClient
 from .services.safe_browsing import SafeBrowsingClient
 from .threat_db import ThreatDB
@@ -34,7 +36,10 @@ async def lifespan(app: FastAPI):
     rdap = RdapClient(http, settings.rdap_timeout_s)
     model = load_model(settings.model_path)
     app.state.checker = Checker(settings, db, sb.lookup, rdap.domain_age_days, model=model)
+    urlscan = UrlscanClient(http, settings.urlscan_api_key, settings.urlscan_timeout_s, settings.urlscan_country)
+    app.state.deep = DeepScanner(settings, db, app.state.checker, urlscan)
     app.state.safe_browsing_enabled = sb.enabled
+    app.state.urlscan_enabled = urlscan.enabled
     app.state.model_loaded = model is not None
     try:
         yield
@@ -52,6 +57,7 @@ async def health(request: Request) -> dict:
         "status": "ok",
         "safe_browsing": request.app.state.safe_browsing_enabled,
         "ml_model": request.app.state.model_loaded,
+        "deep_scan": request.app.state.urlscan_enabled,
     }
 
 
@@ -61,6 +67,33 @@ async def check(body: CheckRequest, request: Request) -> CheckResult:
         return await request.app.state.checker.check(body.url)
     except UrlRejected as e:
         raise HTTPException(status_code=422, detail={"code": e.code, "message": e.message}) from e
+
+
+@app.post("/v1/deep-scan", response_model=DeepScanStatus, status_code=202)
+async def deep_scan_start(body: CheckRequest, request: Request) -> DeepScanStatus:
+    """Start a sandbox scan (layer 3). Poll GET /v1/deep-scan/{scan_id} for the result."""
+    try:
+        return await request.app.state.deep.start(body.url)
+    except UrlRejected as e:
+        raise HTTPException(status_code=422, detail={"code": e.code, "message": e.message}) from e
+
+
+@app.get("/v1/deep-scan/{scan_id}", response_model=DeepScanStatus)
+async def deep_scan_status(scan_id: str, request: Request) -> DeepScanStatus:
+    s = await request.app.state.deep.status(scan_id[:64])
+    if s is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "No such scan."})
+    return s
+
+
+@app.get("/v1/deep-scan/{scan_id}/screenshot")
+async def deep_scan_screenshot(scan_id: str, request: Request) -> Response:
+    """The sandbox's screenshot of the page, proxied so the phone only talks to us."""
+    png = await request.app.state.deep.screenshot(scan_id[:64])
+    if png is None:
+        raise HTTPException(status_code=404, detail={"code": "no_screenshot", "message": "No screenshot."})
+    return Response(content=png, media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/v1/blocklist")
