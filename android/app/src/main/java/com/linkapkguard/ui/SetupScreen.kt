@@ -46,6 +46,8 @@ fun SetupScreen(
     onBackendUrlChanged: (String) -> Unit,
     onTryLink: (String) -> Unit,
     onScanApk: () -> Unit,
+    scamListStatus: String,
+    onSyncNow: () -> Unit,
     onOpenCredit: () -> Unit,
 ) {
     Surface(Modifier.fillMaxSize()) {
@@ -65,6 +67,15 @@ fun SetupScreen(
             DefaultBrowserCard(isDefaultBrowser, onMakeDefault)
             BrowserChoiceCard(browsers, initialBrowser, onBrowserChosen)
             ServerCard(initialBackendUrl, onBackendUrlChanged)
+            SectionCard("Scam list") {
+                Text(
+                    "Known scam sites are kept on your phone and blocked instantly, even without internet. " +
+                        "The list updates every day.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(scamListStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onSyncNow) { Text("Update now") }
+            }
             TryLinkCard(onTryLink)
             ScanApkCard(onScanApk)
 

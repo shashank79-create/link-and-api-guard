@@ -12,7 +12,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import android.text.format.DateUtils
+import androidx.lifecycle.lifecycleScope
+import androidx.work.WorkManager
 import com.linkapkguard.apk.ApkScanActivity
+import com.linkapkguard.local.GuardDb
+import com.linkapkguard.sync.BlocklistSyncWorker
+import kotlinx.coroutines.launch
 import com.linkapkguard.browser.Browsers
 import com.linkapkguard.intercept.InterceptActivity
 import com.linkapkguard.settings.GuardSettings
@@ -24,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     private val settings by lazy { GuardSettings(this) }
     private val isDefault = mutableStateOf(false)
+    private val scamListStatus = mutableStateOf("")
 
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isDefault.value = isDefaultBrowser()
@@ -57,6 +64,8 @@ class MainActivity : ComponentActivity() {
                     onBackendUrlChanged = { settings.backendUrl = it },
                     onTryLink = ::tryLink,
                     onScanApk = { pickApk.launch(arrayOf(APK_MIME)) },
+                    scamListStatus = scamListStatus.value,
+                    onSyncNow = ::syncScamListNow,
                     onOpenCredit = { Browsers.open(this, URLCHECK_REPO, settings.browserPackage) },
                 )
             }
@@ -66,6 +75,27 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isDefault.value = isDefaultBrowser()
+        refreshScamListStatus()
+    }
+
+    private fun refreshScamListStatus() {
+        lifecycleScope.launch {
+            val dao = GuardDb.get(applicationContext).dao()
+            val count = dao.blockedCount()
+            val syncedAt = dao.meta(BlocklistSyncWorker.KEY_SYNCED_AT)?.toLongOrNull()
+            val whenText = syncedAt?.let {
+                DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            } ?: "never"
+            scamListStatus.value = "$count known scam sites on this phone · updated $whenText"
+        }
+    }
+
+    private fun syncScamListNow() {
+        BlocklistSyncWorker.syncNow(this)
+        scamListStatus.value = "Updating…"
+        WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData("blocklist-now").observe(this) { infos ->
+            if (infos.any { it.state.isFinished }) refreshScamListStatus()
+        }
     }
 
     private fun isDefaultBrowser(): Boolean {
