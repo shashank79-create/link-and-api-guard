@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS deep_scans (
     polled_at    REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_deep_hash ON deep_scans(url_hash, created_at);
+CREATE TABLE IF NOT EXISTS vt_cache (
+    sha256     TEXT PRIMARY KEY,   -- APK file hash
+    data       TEXT NOT NULL,      -- VirusTotal summary JSON
+    expires_at REAL NOT NULL
+);
 """
 
 
@@ -160,4 +165,20 @@ class ThreatDB:
         sets = ",".join(f"{k}=?" for k in fields)
         with self._lock:
             self._conn.execute(f"UPDATE deep_scans SET {sets} WHERE scan_id=?", (*fields.values(), scan_id))
+            self._conn.commit()
+
+    # --- VirusTotal cache (APK hashes) --------------------------------------
+
+    def get_vt(self, sha256: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT data FROM vt_cache WHERE sha256=? AND expires_at>?", (sha256, time.time())
+            ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def put_vt(self, sha256: str, data: dict, ttl_s: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO vt_cache VALUES (?,?,?)", (sha256, json.dumps(data), time.time() + ttl_s)
+            )
             self._conn.commit()
