@@ -12,6 +12,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from .apk import ApkChecker, ApkReport, ApkVerdict
 from .checker import Checker, CheckResult
 from .config import get_settings
 from .deep_scanner import DeepScanner, DeepScanStatus
@@ -19,6 +20,7 @@ from .model import load_model
 from .services.urlscan import UrlscanClient
 from .services.rdap import RdapClient
 from .services.safe_browsing import SafeBrowsingClient
+from .services.virustotal import VirusTotalClient
 from .threat_db import ThreatDB
 from .url_guard import UrlRejected
 
@@ -38,8 +40,11 @@ async def lifespan(app: FastAPI):
     app.state.checker = Checker(settings, db, sb.lookup, rdap.domain_age_days, model=model)
     urlscan = UrlscanClient(http, settings.urlscan_api_key, settings.urlscan_timeout_s, settings.urlscan_country)
     app.state.deep = DeepScanner(settings, db, app.state.checker, urlscan)
+    vt = VirusTotalClient(http, settings.virustotal_api_key, settings.virustotal_timeout_s)
+    app.state.apk = ApkChecker(db, vt)
     app.state.safe_browsing_enabled = sb.enabled
     app.state.urlscan_enabled = urlscan.enabled
+    app.state.virustotal_enabled = vt.enabled
     app.state.model_loaded = model is not None
     try:
         yield
@@ -58,6 +63,7 @@ async def health(request: Request) -> dict:
         "safe_browsing": request.app.state.safe_browsing_enabled,
         "ml_model": request.app.state.model_loaded,
         "deep_scan": request.app.state.urlscan_enabled,
+        "virustotal": request.app.state.virustotal_enabled,
     }
 
 
@@ -94,6 +100,13 @@ async def deep_scan_screenshot(scan_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail={"code": "no_screenshot", "message": "No screenshot."})
     return Response(content=png, media_type="image/png",
                     headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/v1/apk/check", response_model=ApkVerdict)
+async def apk_check(body: ApkReport, request: Request) -> ApkVerdict:
+    """Verdict for an APK the user is about to install. Takes the hash and metadata
+    the phone read from the file; the APK itself is never uploaded."""
+    return await request.app.state.apk.check(body)
 
 
 @app.get("/v1/blocklist")

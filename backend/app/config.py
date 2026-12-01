@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Hard deadline for all outside lookups together; a slow one is skipped.
     fast_check_budget_s: float = 1.0
 
+    virustotal_timeout_s: float = 4.0
+
     # Layer 3 deep scan (urlscan.io). Scans take 10-30 s.
     urlscan_timeout_s: float = 10.0
     urlscan_country: str = ""  # e.g. "in" to scan from India (if your urlscan plan allows it)
