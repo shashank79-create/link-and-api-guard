@@ -1,0 +1,55 @@
+# Android app
+
+Kotlin + Jetpack Compose. Catches links before they open, asks the backend for a verdict, and only then forwards safe links to the user's real browser.
+
+## Build and run
+
+Open the `android/` folder in Android Studio, or from a terminal:
+
+```powershell
+cd android
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew testDebugUnitTest assembleDebug
+```
+
+The APK lands in `app/build/outputs/apk/debug/`. Start the backend first (`backend/README.md`). The emulator reaches it at `http://10.0.2.2:8000`, which is the default. On a real phone, set the server address in the app to `http://<your PC's Wi-Fi IP>:8000` and run uvicorn with `--host 0.0.0.0`.
+
+## How links get in
+
+Interception design adapted from [URLCheck](https://github.com/TrianguloY/URLCheck) by TrianguloY (CC BY 4.0), credited in the app's About section. All of these land on `intercept/InterceptActivity`, a translucent overlay that leaves nothing in recents:
+
+| Way in | Intent filter | Catches |
+|---|---|---|
+| Default browser | `VIEW` + `BROWSABLE`, `http`/`https` (plus `HTTP`, `Https`… that some apps send) | Links tapped in WhatsApp, SMS, Telegram, Gmail |
+| Same with a MIME type | `text/html`, `text/plain`, `application/xhtml+xml` | Apps that attach a type |
+| Browser role | `MAIN` + `APP_BROWSER` | Lets the user pick us as default browser (`RoleManager.ROLE_BROWSER` on Android 10+) |
+| Share | `SEND` `text/plain` | Share → Link & APK Guard, including from Instagram/Facebook in-app browsers |
+| Select text | `PROCESS_TEXT` | Select a link in any app → "Check link" |
+
+Unlike URLCheck, we do not ask to see every installed app: `<queries>` only asks for apps that open https links (browsers).
+
+## What happens to a link
+
+1. `LinkExtractor` pulls the link out of the intent or the shared/selected text.
+2. `POST /v1/check` (layers 0–2). `VerdictPolicy` decides:
+   - **Safe**: opens in the real browser straight away. No screen appears.
+   - **Suspicious** (or a short link): show the verdict and start the **deep scan** (`POST /v1/deep-scan`, then polling). The verdict, reasons and sandbox screenshot update when it finishes.
+   - **Dangerous**, or a link with a private code (no deep scan): show the verdict.
+3. Buttons: **Go back** (also by tapping outside the card) or **Open / Open anyway**. A Dangerous link asks for confirmation first.
+4. `Browsers.open` always names the target browser's package and never our own, so the link cannot loop back to us.
+
+If the server can't be reached, the card says so and lets the user decide. The app never contacts Safe Browsing, urlscan or VirusTotal itself: API keys stay on the server.
+
+## Security notes
+
+- Release builds allow HTTPS only (`res/xml/network_security_config.xml`). Debug builds allow http so the local backend works.
+- The page title from the deep scan is attacker-controlled and is shown as plain text only. Screenshots are fetched only from `/v1/deep-scan/…` on our own server.
+- No Accessibility permission; the only permission is `INTERNET`. No link history is stored on the phone.
+
+## Not built yet
+
+- Room local allowlist/blocklist/cache + daily blocklist sync with WorkManager (instant layers 0–1 on the phone)
+- Safe Mode WebView (JavaScript off, no downloads) to open while the deep scan runs
+- APK scanner before install
+- Custom Tabs service (so apps that open links in Custom Tabs also come through us), tracker-parameter stripping
+- Authentication between app and server
