@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.LinkApkGuard" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Transparent window: the verdict card is drawn over the app the link came from. -->
+    <style name="Theme.LinkApkGuard.Overlay" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
+</resources>
