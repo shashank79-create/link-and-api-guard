@@ -40,6 +40,24 @@ Unlike URLCheck, we do not ask to see every installed app: `<queries>` only asks
 
 If the server can't be reached, the card says so and lets the user decide. The app never contacts Safe Browsing, urlscan or VirusTotal itself: API keys stay on the server.
 
+## APK scanner
+
+`apk/ApkScanActivity` checks an app file before it is installed. Ways in:
+- **Open with → "Scan app before installing"** on an `.apk` (from Downloads, WhatsApp, Files)
+- **Share** an `.apk` to the app
+- **Scan an app file** on the setup screen (system file picker)
+
+`ApkInspector` copies the file to the app's cache while computing its SHA-256, reads it with Android's own `PackageManager.getPackageArchiveInfo` (static: no code from the APK runs), and deletes the copy. It collects:
+- package name, label, version
+- requested permissions
+- whether it declares an Accessibility service, a notification listener or device admin
+- the signing certificate's SHA-256 and subject
+- the signing certificate of an installed app with the same package name, for the bank/UPI/government apps listed in `<queries>`
+
+Only that report goes to `POST /v1/apk/check`; the file never leaves the phone. The card shows the verdict, reasons, "If installed, this app could: …" and the VirusTotal result.
+
+The app never installs anything (it has no `REQUEST_INSTALL_PACKAGES` permission). For a Safe file it tells the user to open it again with Package installer.
+
 ## Security notes
 
 - Release builds allow HTTPS only (`res/xml/network_security_config.xml`). Debug builds allow http so the local backend works.
@@ -50,6 +68,7 @@ If the server can't be reached, the card says so and lets the user decide. The a
 
 - Room local allowlist/blocklist/cache + daily blocklist sync with WorkManager (instant layers 0–1 on the phone)
 - Safe Mode WebView (JavaScript off, no downloads) to open while the deep scan runs
-- APK scanner before install
+- Hidden-launcher-icon check for APKs (needs manifest intent-filter parsing)
+- A harmless demo APK with SMS + Accessibility declarations for the "fake challan.apk" demo scenario
 - Custom Tabs service (so apps that open links in Custom Tabs also come through us), tracker-parameter stripping
 - Authentication between app and server
