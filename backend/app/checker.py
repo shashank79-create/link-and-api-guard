@@ -78,9 +78,13 @@ class Checker:
         if (blocked := self.db.blocked_host(u.host)) is not None:
             return done(verdict="dangerous", score=100, layer=1,
                         reasons=[f"Reported as a scam site ({blocked[1]})."])
+        def needs_deep(verdict: str) -> bool:
+            # A short link hides its destination: never treat it as settled without the sandbox.
+            return verdict == "suspicious" or (f.is_shortener and verdict != "dangerous")
+
         if (cached := self.db.get_verdict(u.url_hash)) is not None:
             return done(verdict=cached.verdict, score=cached.score, layer=1, cached=True,
-                        reasons=cached.reasons, needs_deep_scan=cached.verdict == "suspicious")
+                        reasons=cached.reasons, needs_deep_scan=needs_deep(cached.verdict))
 
         # Layer 2: Safe Browsing + domain age in parallel, then score.
         budget = self.settings.fast_check_budget_s
@@ -99,14 +103,13 @@ class Checker:
         if sb and not (f.is_free_hosting or f.is_shortener):
             # Confirmed by an outside list: protect every user at host level.
             self.db.block_host(u.host, "Google Safe Browsing", "safe_browsing")
-        self.db.put_verdict(u.url_hash, result.verdict, result.score, result.reasons, self._ttl(result.verdict))
-
-        needs_deep = result.verdict == "suspicious" or (f.is_shortener and result.verdict != "dangerous")
         reasons = result.reasons
         if f.is_shortener and result.verdict != "dangerous":
             reasons = ["Shortened link: the real destination is hidden until it is scanned."] + reasons[:2]
+        self.db.put_verdict(u.url_hash, result.verdict, result.score, reasons, self._ttl(result.verdict))
+
         return done(verdict=result.verdict, score=result.score, layer=2, reasons=reasons,
-                    needs_deep_scan=needs_deep, domain_age_days=age, checks_unavailable=unavailable)
+                    needs_deep_scan=needs_deep(result.verdict), domain_age_days=age, checks_unavailable=unavailable)
 
 
 async def _none() -> None:
