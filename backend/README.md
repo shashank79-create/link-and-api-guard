@@ -50,6 +50,29 @@ Call it when `/v1/check` says `needs_deep_scan: true` and `deep_scan_allowed: tr
 
 Failures come back as `status: failed` with an `error_code`: `rate_limited`, `refused` (urlscan won't scan that target), `not_configured` (no or invalid API key), `unavailable`, `timeout` (120 s). `422 token_link` means the link may hold a private code and is never sent to the sandbox. Trusted and already-blocked links return `done` straight away with no scan. The same link scanned again within 24 h reuses the earlier scan.
 
+### APK check (before install)
+
+`POST /v1/apk/check` takes what the phone read from the APK. **The APK file itself is never uploaded**, to us or to VirusTotal:
+
+```json
+{"sha256": "<64 hex>", "package_name": "com.echallan.pay", "label": "RTO e-Challan", "version_name": "1.0",
+ "file_size": 2345678, "permissions": ["android.permission.READ_SMS", "..."],
+ "has_accessibility_service": true, "has_notification_listener": false, "has_device_admin": false,
+ "cert_sha256": ["<64 hex>"], "cert_subjects": ["CN=..."], "installed_cert_sha256": null}
+```
+
+Returns `verdict`, `score`, top-3 `reasons`, `can_do` (every risky capability in plain words, e.g. "Read your SMS messages, including bank OTPs"), a `virustotal` summary (or `null` + `checks_unavailable: ["virustotal"]`) and `sha256`.
+
+Signals (`apk.py`):
+- VirusTotal hash lookup: 3+ engines flag it → Dangerous (100); 1–2 → +30; never seen → +5.
+- SMS read + Accessibility service → the OTP-stealer pattern (+60).
+- Risky capabilities: Accessibility, notification reader, device admin, SMS read/send, draw over apps, install other apps, contacts, calls.
+- Name claims a bank/UPI/government brand but the package isn't the official one (official package list in `BRAND_APPS`; verify it before the demo).
+- Lure names: wedding invitation, challan, KYC, electricity bill, reward…
+- Signature differs from the installed app with the same package (a fake "update"); debug/test signing key; unreadable signature.
+
+VirusTotal results are cached per hash (7 days if found, 1 day if unknown), which matters on the free API tier (4 lookups/minute).
+
 ### Blocklist
 
 `GET /v1/blocklist?since=<unix time>` returns hosts added since then (the phone pulls this daily).
@@ -89,7 +112,8 @@ When the ML model exists (`ml/`), it plugs in through `scoring.UrlModel`; the mo
 
 ## Not done yet
 
-- APK endpoint (VirusTotal / Androguard), user reports + review queue
+- User reports + review queue
+- Server-side APK analysis (Androguard) for hidden launcher icons; it would need the APK uploaded, which we avoid for now
 - Redis cache, Postgres, rate limiting, auth between app and backend
 - Cloaking: some phishing pages show scanners a harmless page, so a deep-scan Safe is not a guarantee
 - Better ML training data: safe URLs with paths and subdomains (see `ml/README.md`)
