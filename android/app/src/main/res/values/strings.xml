@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Link &amp; APK Guard</string>
     <string name="process_text_label">Check link</string>
+    <string name="scan_apk_label">Scan app before installing</string>
 </resources>

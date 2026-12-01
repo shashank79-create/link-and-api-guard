@@ -13,6 +13,26 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
         </intent>
+        <!--
+          Official apps that scam APKs imitate. Listed so the APK scanner can see
+          whether the real app is installed and compare signing certificates.
+        -->
+        <package android:name="com.sbi.lotusintouch" />
+        <package android:name="com.sbi.SBIFreedomPlus" />
+        <package android:name="com.snapwork.hdfc" />
+        <package android:name="com.csam.icici.bank.imobile" />
+        <package android:name="com.axis.mobile" />
+        <package android:name="com.msf.kbank.mobile" />
+        <package android:name="net.one97.paytm" />
+        <package android:name="com.phonepe.app" />
+        <package android:name="com.google.android.apps.nbu.paisa.user" />
+        <package android:name="in.org.npci.upiapp" />
+        <package android:name="in.gov.uidai.mAadhaarPlus" />
+        <package android:name="com.nic.mparivahan" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="in.amazon.mShop.android.shopping" />
+        <package android:name="com.flipkart.android" />
     </queries>
 
     <application
@@ -92,6 +112,32 @@
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          APK check before install: "Open with Link & APK Guard" on an .apk file,
+          or Share -> Link & APK Guard. Reads the file only; never installs it.
+        -->
+        <activity
+            android:name=".apk.ApkScanActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/scan_apk_label"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.linkapkguard.apk"
+            android:theme="@style/Theme.LinkApkGuard.Overlay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.package-archive" />
             </intent-filter>
         </activity>
     </application>
