@@ -45,6 +45,7 @@ fun SetupScreen(
     initialBackendUrl: String,
     onBackendUrlChanged: (String) -> Unit,
     onTryLink: (String) -> Unit,
+    onScanApk: () -> Unit,
     onOpenCredit: () -> Unit,
 ) {
     Surface(Modifier.fillMaxSize()) {
@@ -65,6 +66,7 @@ fun SetupScreen(
             BrowserChoiceCard(browsers, initialBrowser, onBrowserChosen)
             ServerCard(initialBackendUrl, onBackendUrlChanged)
             TryLinkCard(onTryLink)
+            ScanApkCard(onScanApk)
 
             Text("About", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -155,6 +157,17 @@ private fun ServerCard(initialUrl: String, onChanged: (String) -> Unit) = Sectio
         }
     }) { Text("Test connection") }
     status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
+private fun ScanApkCard(onScan: () -> Unit) = SectionCard("Check an app before installing") {
+    Text(
+        "Got an .apk file on WhatsApp or SMS (wedding card, e-challan, KYC update)? Open it with " +
+            "\"Scan app before installing\", or pick it here. Only its fingerprint and permissions are checked; " +
+            "the file never leaves your phone.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Button(onClick = onScan) { Text("Scan an app file") }
 }
 
 @Composable

@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import com.linkapkguard.apk.ApkScanActivity
 import com.linkapkguard.browser.Browsers
 import com.linkapkguard.intercept.InterceptActivity
 import com.linkapkguard.settings.GuardSettings
@@ -29,6 +30,18 @@ class MainActivity : ComponentActivity() {
         if (!isDefault.value) openDefaultAppsSettings()
     }
 
+    // "Scan an app file": pick an APK with the system file picker, then check it.
+    private val pickApk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            startActivity(
+                Intent(this, ApkScanActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, APK_MIME)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge() // status-bar icons follow the theme instead of white-on-white
         super.onCreate(savedInstanceState)
@@ -43,6 +56,7 @@ class MainActivity : ComponentActivity() {
                     initialBackendUrl = settings.backendUrl,
                     onBackendUrlChanged = { settings.backendUrl = it },
                     onTryLink = ::tryLink,
+                    onScanApk = { pickApk.launch(arrayOf(APK_MIME)) },
                     onOpenCredit = { Browsers.open(this, URLCHECK_REPO, settings.browserPackage) },
                 )
             }
@@ -95,5 +109,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val URLCHECK_REPO = "https://github.com/TrianguloY/URLCheck"
+        const val APK_MIME = "application/vnd.android.package-archive"
     }
 }
