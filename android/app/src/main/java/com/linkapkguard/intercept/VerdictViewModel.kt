@@ -7,6 +7,7 @@ import com.linkapkguard.api.CheckResult
 import com.linkapkguard.api.DeepScanStatus
 import com.linkapkguard.api.GuardApi
 import com.linkapkguard.api.Verdict
+import com.linkapkguard.local.LocalStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +33,10 @@ data class VerdictUiState(
     val domain: String? get() = deep?.finalDomain ?: check?.domain
 }
 
-class VerdictViewModel(private val apiFactory: () -> GuardApi) : ViewModel() {
+class VerdictViewModel(
+    private val apiFactory: () -> GuardApi,
+    private val local: LocalStore? = null,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(VerdictUiState())
     val state: StateFlow<VerdictUiState> = _state
@@ -43,6 +47,18 @@ class VerdictViewModel(private val apiFactory: () -> GuardApi) : ViewModel() {
         job?.cancel()
         _state.value = VerdictUiState(url = url)
         job = viewModelScope.launch {
+            // Layers 0-1 on the phone: allowlist, shared blocklist, cached verdicts. Instant, works offline.
+            val localAnswer = try {
+                local?.lookup(url)
+            } catch (e: Exception) {
+                null
+            }
+            if (localAnswer != null) {
+                val phase = if (VerdictPolicy.nextStep(localAnswer) == NextStep.OPEN_NOW) Phase.OPEN_NOW else Phase.VERDICT
+                _state.update { it.copy(phase = phase, check = localAnswer) }
+                return@launch
+            }
+
             val api = apiFactory()
             val check = try {
                 api.check(url)
@@ -50,7 +66,9 @@ class VerdictViewModel(private val apiFactory: () -> GuardApi) : ViewModel() {
                 _state.update { it.copy(phase = Phase.ERROR, error = e.message) }
                 return@launch
             }
-            when (VerdictPolicy.nextStep(check)) {
+            val step = VerdictPolicy.nextStep(check)
+            if (step != NextStep.DEEP_SCAN) remember(url, check.verdict, check.score, check.reasons, check.domain)
+            when (step) {
                 NextStep.OPEN_NOW -> _state.update { it.copy(phase = Phase.OPEN_NOW, check = check) }
                 NextStep.SHOW_VERDICT -> _state.update { it.copy(phase = Phase.VERDICT, check = check) }
                 NextStep.DEEP_SCAN -> {
@@ -88,9 +106,20 @@ class VerdictViewModel(private val apiFactory: () -> GuardApi) : ViewModel() {
             return
         }
         _state.update { it.copy(deepPhase = DeepPhase.DONE, deep = status) }
+        status.verdict?.let { v ->
+            remember(url, v, status.score ?: 0, status.reasons, status.finalDomain ?: _state.value.check?.domain.orEmpty())
+        }
         status.screenshotPath?.let { path ->
             val png = api.screenshot(path)
             if (png != null) _state.update { it.copy(screenshot = png) }
+        }
+    }
+
+    private suspend fun remember(url: String, verdict: Verdict, score: Int, reasons: List<String>, domain: String) {
+        try {
+            local?.remember(url, verdict, score, reasons, domain)
+        } catch (e: Exception) {
+            // A failed cache write must never block the verdict.
         }
     }
 
