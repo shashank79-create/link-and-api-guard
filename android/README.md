@@ -31,14 +31,19 @@ Unlike URLCheck, we do not ask to see every installed app: `<queries>` only asks
 ## What happens to a link
 
 1. `LinkExtractor` pulls the link out of the intent or the shared/selected text.
-2. `POST /v1/check` (layers 0–2). `VerdictPolicy` decides:
+2. **On the phone first** (`local/LocalStore`, instant, works offline):
+   - **Layer 0**: bundled allowlist (`LocalLists.ALLOWLIST`, `*.gov.in`, `*.nic.in`; free-hosting hosts like sites.google.com excluded) → opens straight away.
+   - **Layer 1**: shared blocklist (host or any parent domain) → Dangerous. Then cached verdicts, keyed by a SHA-256 of the link (the link itself is not stored). Safe ones are kept 24 h, Suspicious 6 h, Dangerous 21 days. Only final verdicts are cached: never a result that still needed the sandbox.
+3. Otherwise `POST /v1/check` (layers 0–2). `VerdictPolicy` decides:
    - **Safe**: opens in the real browser straight away. No screen appears.
    - **Suspicious** (or a short link): show the verdict and start the **deep scan** (`POST /v1/deep-scan`, then polling). The verdict, reasons and sandbox screenshot update when it finishes.
    - **Dangerous**, or a link with a private code (no deep scan): show the verdict.
-3. Buttons: **Go back** (also by tapping outside the card) or **Open / Open anyway**. A Dangerous link asks for confirmation first.
-4. `Browsers.open` always names the target browser's package and never our own, so the link cannot loop back to us.
+4. Buttons: **Go back** (also by tapping outside the card) or **Open / Open anyway**. A Dangerous link asks for confirmation first.
+5. `Browsers.open` always names the target browser's package and never our own, so the link cannot loop back to us.
 
-If the server can't be reached, the card says so and lets the user decide. The app never contacts Safe Browsing, urlscan or VirusTotal itself: API keys stay on the server.
+If the server can't be reached, trusted and blocklisted links still get an answer from the phone. Any other link shows "Couldn't check this link" and the user decides.
+
+**Daily blocklist sync**: `sync/BlocklistSyncWorker` (WorkManager, needs network) pulls `GET /v1/blocklist?since=…` once a day into Room (`local/GuardDb`), scheduled from `GuardApp`. The setup screen shows "N known scam sites on this phone · updated …" with an **Update now** button. The app never contacts Safe Browsing, urlscan or VirusTotal itself: API keys stay on the server.
 
 ## APK scanner
 
@@ -66,7 +71,7 @@ The app never installs anything (it has no `REQUEST_INSTALL_PACKAGES` permission
 
 ## Not built yet
 
-- Room local allowlist/blocklist/cache + daily blocklist sync with WorkManager (instant layers 0–1 on the phone)
+- A bigger allowlist (Tranco top sites filtered for India) shipped with the app or synced
 - Safe Mode WebView (JavaScript off, no downloads) to open while the deep scan runs
 - Hidden-launcher-icon check for APKs (needs manifest intent-filter parsing)
 - A harmless demo APK with SMS + Accessibility declarations for the "fake challan.apk" demo scenario
