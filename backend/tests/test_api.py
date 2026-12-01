@@ -81,6 +81,17 @@ def test_shortener_needs_deep_scan(client):
     assert "Shortened link" in r["reasons"][0]
 
 
+def test_cached_short_link_still_needs_deep_scan(client):
+    # Regression: the cached "safe" verdict of a short link came back with
+    # needs_deep_scan=false, so the app opened it without the sandbox.
+    body = {"url": "https://bit.ly/3abcXYZ"}
+    first = client.post("/v1/check", json=body).json()
+    second = client.post("/v1/check", json=body).json()
+    assert second["cached"] is True
+    assert first["needs_deep_scan"] is True and second["needs_deep_scan"] is True
+    assert "Shortened link" in second["reasons"][0]
+
+
 def test_slow_lookup_does_not_exceed_budget(client):
     import asyncio
 
