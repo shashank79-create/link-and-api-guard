@@ -27,6 +27,10 @@ class GuardApi(baseUrl: String, private val timeoutMs: Int = 10_000) {
 
     suspend fun health(): JSONObject = request("GET", "/health", null)
 
+    /** Sends the APK's hash and metadata (never the file) and returns the verdict. */
+    suspend fun checkApk(report: com.linkapkguard.apk.ApkReport): com.linkapkguard.apk.ApkVerdict =
+        com.linkapkguard.apk.ApkVerdict.parse(request("POST", "/v1/apk/check", report.toJson()))
+
     /** Screenshot bytes. Only paths under our own deep-scan API are fetched. */
     suspend fun screenshot(path: String): ByteArray? = withContext(Dispatchers.IO) {
         if (!path.startsWith("/v1/deep-scan/") || ".." in path) return@withContext null
