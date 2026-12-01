@@ -27,6 +27,18 @@ class GuardApi(baseUrl: String, private val timeoutMs: Int = 10_000) {
 
     suspend fun health(): JSONObject = request("GET", "/health", null)
 
+    /** Scam hosts added to the shared blocklist since [since] (server unix time). */
+    suspend fun blocklist(since: Double): Blocklist {
+        val o = request("GET", "/v1/blocklist?since=$since", null)
+        val arr = o.optJSONArray("hosts")
+        val hosts = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { h ->
+                h.optString("host").lowercase().takeIf { it.isNotBlank() && it.length <= 253 }?.let { it to h.optDouble("added_at", 0.0) }
+            }
+        }
+        return Blocklist(o.optDouble("generated_at", since), hosts)
+    }
+
     /** Sends the APK's hash and metadata (never the file) and returns the verdict. */
     suspend fun checkApk(report: com.linkapkguard.apk.ApkReport): com.linkapkguard.apk.ApkVerdict =
         com.linkapkguard.apk.ApkVerdict.parse(request("POST", "/v1/apk/check", report.toJson()))

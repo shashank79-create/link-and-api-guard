@@ -79,6 +79,9 @@ data class DeepScanStatus(
     }
 }
 
+/** Response of GET /v1/blocklist: (host, added_at) pairs and the server time to ask from next. */
+data class Blocklist(val generatedAt: Double, val hosts: List<Pair<String, Double>>)
+
 /** Server or network failure, with a code the UI can branch on and a message it can show. */
 class ApiException(val code: String, override val message: String, val httpStatus: Int = 0) : Exception(message) {
     companion object {
