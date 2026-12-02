@@ -67,7 +67,11 @@ class VerdictViewModel(
                 return@launch
             }
             val step = VerdictPolicy.nextStep(check)
-            if (step != NextStep.DEEP_SCAN) remember(url, check.verdict, check.score, check.reasons, check.domain)
+            // Remember only final, complete verdicts: not one still waiting for the sandbox,
+            // and not one made while Safe Browsing didn't answer.
+            if (step != NextStep.DEEP_SCAN && check.isComplete) {
+                remember(url, check.verdict, check.score, check.reasons, check.domain)
+            }
             when (step) {
                 NextStep.OPEN_NOW -> _state.update { it.copy(phase = Phase.OPEN_NOW, check = check) }
                 NextStep.SHOW_VERDICT -> _state.update { it.copy(phase = Phase.VERDICT, check = check) }

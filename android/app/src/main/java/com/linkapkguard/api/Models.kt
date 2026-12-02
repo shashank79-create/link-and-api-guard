@@ -26,7 +26,12 @@ data class CheckResult(
     val cached: Boolean,
     val needsDeepScan: Boolean,
     val deepScanAllowed: Boolean,
+    /** Outside checks that didn't answer in time, e.g. "safe_browsing". */
+    val checksUnavailable: List<String> = emptyList(),
 ) {
+    /** Only verdicts that had Google Safe Browsing's answer are worth remembering. */
+    val isComplete: Boolean get() = "safe_browsing" !in checksUnavailable
+
     companion object {
         fun parse(o: JSONObject) = CheckResult(
             verdict = Verdict.parse(o.optString("verdict")) ?: throw ApiException("bad_response", "Unknown verdict from server."),
@@ -37,6 +42,7 @@ data class CheckResult(
             cached = o.optBoolean("cached"),
             needsDeepScan = o.optBoolean("needs_deep_scan"),
             deepScanAllowed = o.optBoolean("deep_scan_allowed"),
+            checksUnavailable = o.optJSONArray("checks_unavailable").strings(),
         )
     }
 }
