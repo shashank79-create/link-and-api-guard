@@ -81,6 +81,48 @@ def test_shortener_needs_deep_scan(client):
     assert "Shortened link" in r["reasons"][0]
 
 
+def test_verdict_without_safe_browsing_is_cached_briefly(client):
+    # Live test finding: a cold connection made Safe Browsing miss its deadline,
+    # and the resulting "safe" was cached for 24 h. Now it is kept 5 minutes.
+    import time
+
+    async def down(_):
+        return None
+
+    checker = client.app.state.checker
+    checker.safe_browsing = down
+    r = client.post("/v1/check", json={"url": "https://quiet-site.example.org/"}).json()
+    assert "safe_browsing" in r["checks_unavailable"]
+    row = checker.db._conn.execute(
+        "SELECT expires_at - created_at FROM verdicts WHERE url_hash=?", (r["url_hash"],)
+    ).fetchone()
+    assert row[0] <= checker.settings.ttl_incomplete_s + 1
+    assert time.time() < checker.db._conn.execute(
+        "SELECT expires_at FROM verdicts WHERE url_hash=?", (r["url_hash"],)).fetchone()[0]
+
+
+def test_late_domain_age_finishes_in_background(client):
+    import asyncio
+
+    finished = []
+
+    async def slow_age(domain):
+        await asyncio.sleep(0.4)
+        finished.append(domain)
+        return 4000
+
+    checker = client.app.state.checker
+    checker.domain_age = slow_age
+    checker.settings.fast_check_budget_s = 0.1
+    r = client.post("/v1/check", json={"url": "https://slow-rdap.example.org/"}).json()
+    assert "domain_age" in r["checks_unavailable"]
+    client.post("/v1/check", json={"url": "https://other.example.net/"})  # keeps the loop busy a moment
+    import time
+    time.sleep(0.6)
+    client.get("/health")
+    assert "example.org" in finished  # looked up by registered domain, finished after the response
+
+
 def test_cached_short_link_still_needs_deep_scan(client):
     # Regression: the cached "safe" verdict of a short link came back with
     # needs_deep_scan=false, so the app opened it without the sandbox.
