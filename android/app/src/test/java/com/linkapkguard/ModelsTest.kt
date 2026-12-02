@@ -21,6 +21,15 @@ class ModelsTest {
         assertEquals(Verdict.SUSPICIOUS, c.verdict)
         assertEquals(listOf("a", "b"), c.reasons)
         assertTrue(c.needsDeepScan && c.deepScanAllowed)
+        assertTrue(c.isComplete)
+    }
+
+    @Test fun verdictWithoutSafeBrowsingIsIncomplete() {
+        val c = CheckResult.parse(JSONObject("""
+            {"verdict":"safe","score":20,"reasons":["x"],"layer":2,"cached":false,"needs_deep_scan":false,
+             "deep_scan_allowed":true,"domain":"d","checks_unavailable":["safe_browsing","domain_age"]}"""))
+        assertFalse(c.isComplete)
+        assertEquals(listOf("safe_browsing", "domain_age"), c.checksUnavailable)
     }
 
     @Test fun parsesPendingAndDoneDeepScan() {
