@@ -21,11 +21,16 @@ class Settings(BaseSettings):
     # Trained by ml/train_url_model.py. Missing file = rules only.
     model_path: Path = BACKEND_DIR.parent / "ml" / "models" / "url_domain_model.joblib"
 
-    # Outside lookups must fit the ~1 second fast-check budget.
-    safe_browsing_timeout_s: float = 1.5
+    # Outside lookups. Measured live: Safe Browsing ~0.1 s on a warm connection but
+    # ~1.2 s on a cold one; RDAP 0.9-3 s. The server warms the Safe Browsing
+    # connection at startup and keeps it open (see main.py).
+    safe_browsing_timeout_s: float = 2.5
     rdap_timeout_s: float = 1.5
-    # Hard deadline for all outside lookups together; a slow one is skipped.
-    fast_check_budget_s: float = 1.0
+    # Hard deadlines; a lookup that is too slow is skipped and reported as unavailable.
+    safe_browsing_budget_s: float = 2.5
+    fast_check_budget_s: float = 1.0  # domain age
+    # A verdict made without Safe Browsing is cached only this long.
+    ttl_incomplete_s: int = 300
 
     virustotal_timeout_s: float = 4.0
 

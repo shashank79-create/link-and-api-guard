@@ -87,10 +87,12 @@ class Checker:
                         reasons=cached.reasons, needs_deep_scan=needs_deep(cached.verdict))
 
         # Layer 2: Safe Browsing + domain age in parallel, then score.
-        budget = self.settings.fast_check_budget_s
+        # Safe Browsing is the strongest signal, so it gets the longer deadline;
+        # domain age (RDAP is often slow) is skipped if it is late.
         sb, age = await asyncio.gather(
-            _bounded(self.safe_browsing(u.lookup_url), budget),
-            _bounded(self.domain_age(f.registered_domain), budget) if not u.is_ip_host else _none(),
+            _bounded(self.safe_browsing(u.lookup_url), self.settings.safe_browsing_budget_s),
+            _bounded(self.domain_age(f.registered_domain), self.settings.fast_check_budget_s, keep_running=True)
+            if not u.is_ip_host else _none(),
         )
         unavailable = []
         if sb is None:
@@ -106,7 +108,11 @@ class Checker:
         reasons = result.reasons
         if f.is_shortener and result.verdict != "dangerous":
             reasons = ["Shortened link: the real destination is hidden until it is scanned."] + reasons[:2]
-        self.db.put_verdict(u.url_hash, result.verdict, result.score, reasons, self._ttl(result.verdict))
+        ttl = self._ttl(result.verdict)
+        if sb is None:
+            # Checked without Safe Browsing: don't let an incomplete "safe" stick for a day.
+            ttl = min(ttl, self.settings.ttl_incomplete_s)
+        self.db.put_verdict(u.url_hash, result.verdict, result.score, reasons, ttl)
 
         return done(verdict=result.verdict, score=result.score, layer=2, reasons=reasons,
                     needs_deep_scan=needs_deep(result.verdict), domain_age_days=age, checks_unavailable=unavailable)
@@ -116,9 +122,25 @@ async def _none() -> None:
     return None
 
 
-async def _bounded(coro, timeout_s: float):
-    """Run a lookup with a hard deadline; None (unknown) if it is too slow."""
+_background: set[asyncio.Task] = set()
+
+
+async def _bounded(coro, timeout_s: float, keep_running: bool = False):
+    """Run a lookup with a hard deadline; None (unknown) if it is too slow.
+
+    keep_running: let a late lookup finish in the background instead of
+    cancelling it, so its client-side cache (e.g. RDAP domain age) is filled
+    for the next link to the same site.
+    """
+    if not keep_running:
+        try:
+            return await asyncio.wait_for(coro, timeout_s)
+        except asyncio.TimeoutError:
+            return None
+    task = asyncio.ensure_future(coro)
     try:
-        return await asyncio.wait_for(coro, timeout_s)
+        return await asyncio.wait_for(asyncio.shield(task), timeout_s)
     except asyncio.TimeoutError:
+        _background.add(task)  # keep a reference so it isn't garbage-collected
+        task.add_done_callback(_background.discard)
         return None
