@@ -5,6 +5,7 @@ Run:  uvicorn app.main:app --reload   (from backend/)
 
 from __future__ import annotations
 
+import asyncio
 import time
 from contextlib import asynccontextmanager
 
@@ -32,7 +33,12 @@ class CheckRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    http = httpx.AsyncClient(headers={"User-Agent": "link-apk-guard/0.1"})
+    # Keep connections open for a few minutes: a cold TLS connection to Google
+    # costs ~1 s, a warm one ~0.1 s. (httpx's default keep-alive is only 5 s.)
+    http = httpx.AsyncClient(
+        headers={"User-Agent": "link-apk-guard/0.1"},
+        limits=httpx.Limits(keepalive_expiry=240),
+    )
     db = ThreatDB(settings.database_path)
     sb = SafeBrowsingClient(http, settings.google_safe_browsing_api_key, settings.safe_browsing_timeout_s)
     rdap = RdapClient(http, settings.rdap_timeout_s)
@@ -46,9 +52,13 @@ async def lifespan(app: FastAPI):
     app.state.urlscan_enabled = urlscan.enabled
     app.state.virustotal_enabled = vt.enabled
     app.state.model_loaded = model is not None
+    # Warm the Safe Browsing connection so the first real check isn't the slow one.
+    warmup = asyncio.create_task(sb.lookup("https://example.com/")) if sb.enabled else None
     try:
         yield
     finally:
+        if warmup is not None and not warmup.done():
+            warmup.cancel()
         await http.aclose()
         db.close()
 
