@@ -83,10 +83,12 @@ VirusTotal results are cached per hash (7 days if found, 1 day if unknown), whic
 |---|---|---|
 | 0 | `rules.is_allowlisted` | Well-known sites and `*.gov.in` are Safe. Free-hosting hosts (sites.google.com, github.io…) are never allowlisted. |
 | 1 | `threat_db` | Blocked host (or parent domain) is Dangerous; otherwise a cached verdict by URL hash. |
-| 2 | `checker` | Safe Browsing + RDAP domain age in parallel under a 1 s deadline, then `scoring.score`. |
+| 2 | `checker` | Safe Browsing (2.5 s deadline) + RDAP domain age (1 s) in parallel, then `scoring.score`. |
 | 3 | `deep_scanner`, `deep_scan` | urlscan.io visits the page (unlisted scan). We read its verdict, redirects, downloads and the captured HTML. |
 
 **Fast-check score** = sum of rule weights (capped at 100): brand impersonation, lookalike domain, government lure, IP host, `@` trick, punycode, `.apk`, cheap TLD, free hosting, new domain, scam keywords… Under 30 Safe, 30–70 Suspicious (needs a deep scan), over 70 Dangerous. Top three reasons are returned.
+
+**Measured live (2026-12-02):** Safe Browsing answers in ~0.1 s on a warm connection but ~1.2 s on a cold one, so the server warms it at startup and keeps connections open for 4 minutes. RDAP takes 0.9–3 s: when it misses its 1 s deadline the check goes on without it, but the lookup finishes in the background, so the next link to that site has the domain age. Typical checks then take ~0.1 s with every signal present. A verdict made while Safe Browsing didn't answer is cached for only 5 minutes on the server, and not at all on the phone.
 
 A Safe Browsing match is Dangerous and blocks the host for every user (except shared hosts like free-hosting sites, where only that URL's verdict is cached).
 
