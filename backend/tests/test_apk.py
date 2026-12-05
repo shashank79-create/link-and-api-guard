@@ -57,6 +57,24 @@ def test_ordinary_app_is_safe():
     assert "None of 70" in v.reasons[-1]
 
 
+def test_clean_known_app_with_common_permissions_is_safe():
+    # Real Chrome on a phone: these three permissions scored exactly 30 (Suspicious).
+    perms = [P + "REQUEST_INSTALL_PACKAGES", P + "READ_CONTACTS", P + "QUERY_ALL_PACKAGES"]
+    v = score_apk(report(package_name="com.android.chrome", label="Chrome", permissions=perms),
+                  VtReport(found=True, undetected=64))
+    assert v.verdict == "safe"
+    assert "Install other apps" in v.can_do  # still shown to the user
+    assert "None of 64" in v.reasons[-1]
+    # Same permissions on a file VirusTotal has never seen still count in full.
+    assert score_apk(report(permissions=perms), VtReport(found=False)).verdict == "suspicious"
+
+
+def test_clean_virustotal_does_not_hide_scam_patterns():
+    r = report(package_name="com.echallan.pay", label="RTO e-Challan",
+               permissions=[P + "RECEIVE_SMS", P + "READ_SMS"], has_accessibility_service=True)
+    assert score_apk(r, VtReport(found=True, undetected=64)).verdict == "dangerous"
+
+
 def test_virustotal_malicious_wins():
     v = score_apk(report(), VtReport(found=True, malicious=25, undetected=45, threat_label="trojan.smsthief"))
     assert v.verdict == "dangerous" and v.score == 100

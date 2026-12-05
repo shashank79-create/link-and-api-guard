@@ -197,13 +197,17 @@ def score_apk(r: ApkReport, vt: VtReport | None) -> ApkVerdict:
     elif vt and not vt.found:
         hits.append(RuleHit("vt_unknown", 5, "VirusTotal has never seen this file: it is new or rare."))
 
+    vt_clean = bool(vt and vt.found and vt.malicious == 0 and vt.engines)
+    if vt_clean:
+        # A known file no engine flags: permissions alone are normal for real apps (Chrome, WhatsApp).
+        # Scam patterns (OTP stealer, fake brand, lure name, wrong signature) keep full weight.
+        hits = [RuleHit(h.code, h.weight // 2, h.reason) if h.code.startswith("perm_") else h for h in hits]
+
     total = min(100, sum(h.weight for h in hits))
     hits.sort(key=lambda h: h.weight, reverse=True)
-    reasons = [h.reason for h in hits[:3]]
-    if not reasons:
-        reasons = ["No risky permissions or warning signs found."]
-        if vt and vt.found and vt.engines:
-            reasons.append(f"None of {vt.engines} antivirus engines on VirusTotal flag it.")
+    reasons = [h.reason for h in hits[:3]] or ["No risky permissions or warning signs found."]
+    if vt_clean:
+        reasons.append(f"None of {vt.engines} antivirus engines on VirusTotal flag it.")
     return ApkVerdict(verdict=verdict_for(total), score=total, reasons=reasons, can_do=can_do,
                       virustotal=vt_dict, checks_unavailable=unavailable, sha256=r.sha256.lower())
 
