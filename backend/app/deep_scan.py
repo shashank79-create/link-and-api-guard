@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from .features import extract_features, registered_domain_of, tokens
+from .features import extract_features, registered_domain_of, site_of, tokens
 from .rules import (
     BRANDS,
     GOVERNMENT_WORDS,
@@ -190,9 +190,9 @@ def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[s
     task_url = (result.get("task") or {}).get("url", "")
     page = result.get("page") or {}
     page_url = page.get("url") or task_url
-    start_domain = registered_domain_of(urlsplit(task_url).hostname or "")
+    start_domain = site_of(urlsplit(task_url).hostname or "")
     final_host = (urlsplit(page_url).hostname or page.get("domain") or "").lower()
-    final_domain = registered_domain_of(final_host) if final_host else start_domain
+    final_domain = site_of(final_host) if final_host else start_domain
     redirected = bool(final_domain and start_domain and final_domain != start_domain)
 
     verdicts = result.get("verdicts") or {}

@@ -38,6 +38,15 @@ def test_health(client):
     assert client.get("/health").json()["status"] == "ok"
 
 
+def test_shared_host_shows_the_site_not_the_host(client):
+    r = client.post("/v1/check", json={"url": "http://testsafebrowsing.appspot.com/s/phishing.html"}).json()
+    assert r["domain"] == "testsafebrowsing.appspot.com"
+    # Domain age still asks about the registrable domain.
+    assert client.calls["age"] == ["appspot.com"]
+    r = client.post("/v1/check", json={"url": "https://www.sbi.co.in/"}).json()
+    assert r["domain"] == "sbi.co.in"
+
+
 def test_allowlisted_site_skips_outside_lookups(client):
     r = client.post("/v1/check", json={"url": "https://en.wikipedia.org/wiki/India"}).json()
     assert r["verdict"] == "safe" and r["layer"] == 0

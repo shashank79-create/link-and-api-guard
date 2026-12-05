@@ -9,7 +9,7 @@ from typing import Awaitable, Callable, Literal
 from pydantic import BaseModel
 
 from .config import Settings
-from .features import extract_features
+from .features import extract_features, site_of
 from .rules import is_allowlisted
 from .scoring import UrlModel, score
 from .threat_db import ThreatDB
@@ -63,7 +63,7 @@ class Checker:
             kw.setdefault("cached", False)
             return CheckResult(
                 url_hash=u.url_hash,
-                domain=f.registered_domain,
+                domain=site_of(u.host),
                 deep_scan_allowed=not u.has_token,
                 elapsed_ms=int((time.perf_counter() - t0) * 1000),
                 **kw,

@@ -135,6 +135,16 @@ def registered_domain_of(host: str) -> str:
     return split_domain(h).registered or h
 
 
+def site_of(host: str) -> str:
+    """The site to show people: like registered_domain_of, but shared hosts
+    (appspot.com, github.io, web.app) keep the customer's own name.
+    Display and redirect checks only; the ML model and domain age need registered_domain_of."""
+    h = host.lower().rstrip(".")
+    if re.fullmatch(r"[\d.]+", h) or ":" in h:
+        return h
+    return _extract(h, include_psl_private_domains=True).registered_domain or h
+
+
 def domain_features(host: str) -> dict[str, float]:
     """Features of the registered domain only (e.g. "python.org"), for the ML model.
 
