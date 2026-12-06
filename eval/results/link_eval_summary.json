@@ -1,0 +1,59 @@
+{
+  "phishing": {
+    "n": 100,
+    "rejected_by_server": 0,
+    "flagged_fast": 0.64,
+    "flagged_final": 0.58,
+    "dangerous_final": 0.53,
+    "flagged_safe_browsing_alone": 0.17,
+    "flagged_by_us_not_by_safe_browsing": 0.41,
+    "flagged_by_safe_browsing_not_by_us": 0.0,
+    "safe_browsing_unavailable": 0,
+    "deep_scanned": 45,
+    "deep_failed": 0,
+    "layer_counts": {
+      "2": 100
+    }
+  },
+  "safe": {
+    "n": 99,
+    "rejected_by_server": 0,
+    "flagged_fast": 0.071,
+    "flagged_final": 0.0,
+    "dangerous_final": 0.0,
+    "flagged_safe_browsing_alone": 0.0,
+    "flagged_by_us_not_by_safe_browsing": 0.0,
+    "flagged_by_safe_browsing_not_by_us": 0.0,
+    "safe_browsing_unavailable": 0,
+    "deep_scanned": 7,
+    "deep_failed": 0,
+    "layer_counts": {
+      "0": 39,
+      "2": 60
+    }
+  },
+  "timing": {
+    "fast_check_server_ms": {
+      "median": 154,
+      "p95": 749,
+      "max": 1026,
+      "share_under_1s": 0.985
+    },
+    "fast_check_round_trip_ms": {
+      "median": 159,
+      "p95": 753
+    },
+    "deep_scan_s": {
+      "n": 52,
+      "median": 23.65,
+      "p95": 49.3,
+      "max": 71.5
+    }
+  },
+  "run": {
+    "date_utc": "2026-12-06 18:32",
+    "server": "http://127.0.0.1:8000",
+    "seed": 7,
+    "phishing_source": "OpenPhish public feed snapshot, one URL per host"
+  }
+}
