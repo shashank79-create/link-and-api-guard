@@ -76,6 +76,8 @@ def test_full_flow_pending_then_done(env):
     assert s["status"] == "done" and s["verdict"] == "dangerous"
     assert any("SBI" in r for r in s["reasons"])
     assert s["page_title"] == "SBI Net Banking"
+    # Unlisted scans are owner-only: reading the result without the key gets a 403.
+    assert all(c.request.headers.get("API-Key") == "test-key" for c in res.calls)
 
     shot = client.get(s["screenshot_url"])
     assert shot.status_code == 200 and shot.headers["content-type"] == "image/png"

@@ -76,7 +76,8 @@ class UrlscanClient:
         """The finished result, or None while the scan is still running."""
         _check_uuid(uuid)
         try:
-            r = await self._http.get(f"{API}/result/{uuid}/", timeout=self._timeout)
+            # Unlisted scans are visible only to their owner, so every read needs the key.
+            r = await self._http.get(f"{API}/result/{uuid}/", headers={"API-Key": self._key}, timeout=self._timeout)
         except httpx.HTTPError as e:
             raise UrlscanError("unavailable", f"Could not reach urlscan.io ({type(e).__name__}).") from e
         if r.status_code == 404:
@@ -93,7 +94,7 @@ class UrlscanClient:
     async def dom(self, uuid: str) -> str | None:
         _check_uuid(uuid)
         try:
-            r = await self._http.get(DOM.format(uuid=uuid), timeout=self._timeout)
+            r = await self._http.get(DOM.format(uuid=uuid), headers={"API-Key": self._key}, timeout=self._timeout)
         except httpx.HTTPError:
             return None
         if r.status_code != 200:
@@ -103,7 +104,7 @@ class UrlscanClient:
     async def screenshot(self, uuid: str) -> bytes | None:
         _check_uuid(uuid)
         try:
-            r = await self._http.get(SCREENSHOT.format(uuid=uuid), timeout=self._timeout)
+            r = await self._http.get(SCREENSHOT.format(uuid=uuid), headers={"API-Key": self._key}, timeout=self._timeout)
         except httpx.HTTPError:
             return None
         if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/"):
