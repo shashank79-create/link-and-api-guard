@@ -22,6 +22,8 @@ ml/data/*
 ml/models/*
 !ml/models/.gitkeep
 !ml/models/*.metrics.json
+# The served model (~1 MB) ships with the repo so the hosted backend has it.
+!ml/models/url_domain_model.joblib
 
 # Android / Gradle
 .gradle/
