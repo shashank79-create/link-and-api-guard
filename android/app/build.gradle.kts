@@ -15,8 +15,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        // Android emulator's address for the host machine's localhost.
-        buildConfigField("String", "DEFAULT_BACKEND_URL", "\"http://10.0.2.2:8000\"")
+        // Hosted backend (render.yaml). For a local one, set the address in the app.
+        buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://link-apk-guard.onrender.com\"")
     }
 
     buildTypes {

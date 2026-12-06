@@ -12,7 +12,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 .\gradlew testDebugUnitTest assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. Start the backend first (`backend/README.md`). The emulator reaches it at `http://10.0.2.2:8000`, which is the default. On a real phone, set the server address in the app to `http://<your PC's Wi-Fi IP>:8000` and run uvicorn with `--host 0.0.0.0`.
+The APK lands in `app/build/outputs/apk/debug/`. By default the app uses the hosted backend at `https://link-apk-guard.onrender.com` (`render.yaml`; the free plan sleeps after 15 idle minutes, so the first check can take ~1 minute). For a local backend (`backend/README.md`), set the server address in the app: `http://10.0.2.2:8000` on the emulator, or on a USB-connected phone run `adb reverse tcp:8000 tcp:8000` and use `http://127.0.0.1:8000`.
 
 ## How links get in
 

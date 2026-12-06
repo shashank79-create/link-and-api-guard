@@ -151,7 +151,7 @@ private fun ServerCard(initialUrl: String, onChanged: (String) -> Unit) = Sectio
         modifier = Modifier.fillMaxWidth(),
     )
     Text(
-        "Emulator: http://10.0.2.2:8000 · Phone on the same Wi-Fi: http://<your PC's IP>:8000",
+        "Default: https://link-apk-guard.onrender.com · Local backend: http://10.0.2.2:8000 (emulator) or http://<your PC's IP>:8000",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
