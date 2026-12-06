@@ -185,6 +185,14 @@ def domain_features(host: str) -> dict[str, float]:
 DOMAIN_FEATURE_NAMES = tuple(domain_features("example.com").keys())
 
 
+def domain_label(host: str) -> str:
+    """The name part of the registered domain ("groww" for www.groww.in), for the
+    model's character patterns. The suffix is left out: in the training data ".in"
+    shows up mostly in phishing, which made real Indian sites look suspicious."""
+    reg = registered_domain_of(host)
+    return split_domain(reg).domain or reg
+
+
 def extract_features(u: NormalizedUrl) -> UrlFeatures:
     parts = split_domain(u.host)
     sub_labels = [s for s in parts.subdomain.split(".") if s] if not u.is_ip_host else []

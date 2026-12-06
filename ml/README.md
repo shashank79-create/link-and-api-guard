@@ -1,6 +1,6 @@
 # ML: registered-domain phishing model
 
-A gradient-boosted classifier that estimates how much a website's **registered domain** (e.g. `python.org`, `sbi-kyc-update.xyz`) looks like a throwaway phishing domain. The backend blends it with the rules in `backend/app/scoring.py`.
+A logistic-regression classifier that estimates how much a website's **registered domain** (e.g. `python.org`, `sbi-kyc-update.xyz`) looks like a throwaway phishing domain. It reads character patterns of the domain's name part plus 16 hand-made features. The backend blends it with the rules in `backend/app/scoring.py`.
 
 ## Train
 
@@ -9,7 +9,7 @@ A gradient-boosted classifier that estimates how much a website's **registered d
 backend\.venv\Scripts\python ml\train_url_model.py
 ```
 
-Takes about a minute. Writes `ml/models/url_domain_model.joblib` (not committed, ~0.9 MB) and `url_domain_model.metrics.json` (committed). The backend loads the model on startup if the file exists. `/health` reports `"ml_model": true`.
+Takes about three minutes. Writes `ml/models/url_domain_model.joblib` (committed so the hosted backend has it) and `url_domain_model.metrics.json`. The backend loads the model on startup if the file exists. `/health` reports `"ml_model": true`.
 
 ## Data: UCI PhiUSIIL (235,795 URLs)
 
@@ -25,29 +25,35 @@ A model trained on full URLs learns "has a path / http / subdomain → phishing"
 
 So the model sees **only the registered domain**. Scheme, path and subdomain signals stay with the rules (`.apk`, `@` tricks, many subdomains, free hosting, brand names in the address). One row per registered domain (175,388 after dropping 120 with both labels), split 70/15/15 by domain so no site is in both train and test.
 
-## Features (16, `backend/app/features.py: domain_features`)
+## Inputs (`backend/app/features.py`)
 
-Domain and label length, hyphens, digits, digit ratio, longest digit run, longest consonant run, vowel ratio, label entropy, IP, punycode, cheap TLD, common TLD, suffix depth, scam keywords as whole tokens and as substrings.
+- **Character 2–5-grams (TF-IDF) of the name part only** (`domain_label`: `groww` for `groww.in`). The suffix is left out on purpose, see below.
+- **16 hand-made features** (`domain_features`): domain and label length, hyphens, digits, digit ratio, longest digit run, longest consonant run, vowel ratio, label entropy, IP, punycode, cheap TLD, common TLD, suffix depth, scam keywords as whole tokens and as substrings. The suffix reaches the model only through these.
+
+**Calibration.** Raw scores are mapped (on the validation set) so 0.43 means a 2.75% false-alarm rate on safe domains and 0.80 means 0.1%, the scale `scoring.py` expects. The mapping is stored in the model file.
 
 ## Results (held-out test domains)
 
-| Threshold | Meaning in the backend | Precision | Recall | False-positive rate |
-|---|---|---|---|---|
-| 0.43 | Model alone lifts a clean link to Suspicious | 0.80 | 0.33 | 2.8% |
-| 0.80 | Adds the "throwaway name" reason | 0.98 | 0.21 | 0.14% |
+| Threshold | Meaning in the backend | Precision | Recall | False-positive rate | Previous model's recall |
+|---|---|---|---|---|---|
+| 0.43 | Model alone lifts a clean link to Suspicious | 0.84 | **0.42** | 2.7% | 0.33 |
+| 0.80 | Adds the "throwaway name" reason | 0.99 | 0.21 | 0.09% | 0.21 |
 
-ROC-AUC 0.73. Logistic regression on the same features scored 0.70.
+ROC-AUC 0.81 (previous: gradient boosting on the 16 hand-made features alone, 0.73; still trained each run as a baseline, see `metrics.json`).
 
-Sanity check: all 14 real sites tested (Wikipedia, SBI, IRCTC, Amazon.in, parivahan.gov.in, IIT Madras…) score below 0.30. Obvious scam domains (`sbi-kyc-update.xyz`, `hdfc-secure-login.top`, `a8x2kq9z.bond`) score 0.98 to 0.999.
+Sanity checks (in `metrics.json`):
+- Obvious scam domains (`sbi-kyc-update.xyz`, `hdfc-secure-login.top`, `a8x2kq9z.bond`) score 0.99 to 1.0.
+- **40 real Indian sites not on the backend allowlist** (Groww, BESCOM, LIC, BSNL, Zerodha, redBus, NPTEL…): one, `cred.club` (0.48), crosses 0.43; the next highest is 0.34.
+- Brand names score high on their own (`google` 0.63, `onlinesbi` 0.57) because they appear in so many phishing domains. The real brand sites are on the allowlist, which runs before the model.
 
-**How to read this:** the model is precise but catches only a fifth to a third of phishing domains by name alone. Many phishing sites use ordinary-looking or hacked domains that no name-based model can catch. That is the job of Safe Browsing, domain age, the rules and the urlscan deep scan. Its value is catching random-looking new domains the rules miss: `a8x2kq9z.bond` goes from Safe (rules only, 20) to Dangerous (75).
+**How to read this:** many phishing sites use ordinary-looking or hacked domains (`marciavidal.com`, `bodybybennett.com`) that no name-based model can catch. That is the job of Safe Browsing, domain age, the rules and the urlscan deep scan. The model's value is catching scam-style names the rules miss.
 
-## Tried and rejected: character n-grams
+## Why the name part only
 
-TF-IDF character 2–4-grams + logistic regression, stacked into the booster, raised test AUC to **0.84**, but it learned that Indian and brand-like letter patterns mean phishing: `onlinesbi.sbi` 0.63, `irctc.co.in` 0.63, `amazon.in` 0.46. That is unacceptable for an app aimed at Indian users, so it is not used. Revisit once there is a safe set of Indian domains to train on.
+The first character-n-gram attempt read the whole domain (`groww.in`). It raised test AUC to 0.84 but learned that Indian and brand-like letter patterns mean phishing: `irctc.co.in` 0.63, `amazon.in` 0.46, and 6 of the 40 real Indian sites above were flagged. The training data has few safe Indian sites, so `.in` letters show up mostly in phishing. Reading only the name part costs a little AUC (0.81) and flags 1 of 40.
 
 ## Next steps
 
-- Add safe Indian domains (Tranco top list filtered to `.in`, banks, gov.in) and safe URLs with paths, then retrain the full-URL and n-gram variants.
+- Add safe Indian domains (Tranco top list filtered to `.in`, banks, gov.in) and safe URLs with paths, then retrain; that may allow the suffix back into the n-grams.
 - Run the plan's fresh-link test: 50–100 recent PhishTank/OpenPhish URLs (text only, never opened) vs Safe Browsing alone.
 - Calibrate probabilities to the real-world base rate (most tapped links are safe).

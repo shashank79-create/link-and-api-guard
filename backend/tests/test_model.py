@@ -16,7 +16,7 @@ def test_domain_features_ignore_subdomain_path_and_scheme():
 
 def test_feature_mismatch_rejected():
     with pytest.raises(ValueError):
-        DomainModel(object(), ["something_else"])
+        DomainModel({"feature_names": ["something_else"]})
 
 
 def test_missing_model_file_means_rules_only(tmp_path):
@@ -36,6 +36,8 @@ def p(url):
 @pytest.mark.parametrize("url", [
     "https://www.wikipedia.org/", "https://docs.python.org/3/", "https://www.irctc.co.in/nget/train-search",
     "https://www.amazon.in/", "https://news.ycombinator.com/item?id=1", "https://www.iitm.ac.in/",
+    # Indian sites off the allowlist: an earlier model learned ".in = phishing".
+    "https://groww.in/", "https://www.bescom.co.in/", "https://zerodha.com/", "https://www.redbus.in/",
 ])
 def test_real_sites_not_flagged(url):
     assert p(url) < 0.43

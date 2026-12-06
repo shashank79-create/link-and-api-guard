@@ -6,6 +6,10 @@ Usage (from repo root, using the backend venv):
 Reads ml/data/raw/PhiUSIIL_Phishing_URL_Dataset.csv (UCI, CC BY 4.0).
 The URLs are only parsed as text; nothing is fetched.
 
+Model: logistic regression on character 2-5-grams of the domain's name part
+("groww" in groww.in) plus the hand-made domain features. The old
+hand-made-features-only gradient boosting model is trained too, as a baseline.
+
 Writes ml/models/url_domain_model.joblib and url_domain_model.metrics.json.
 """
 
@@ -22,27 +26,30 @@ from urllib.parse import urlsplit
 
 import joblib
 import numpy as np
+from scipy.sparse import csr_matrix, hstack
 from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import GroupShuffleSplit
-from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.features import DOMAIN_FEATURE_NAMES, domain_features, registered_domain_of  # noqa: E402
+from app.features import DOMAIN_FEATURE_NAMES, domain_features, domain_label, registered_domain_of  # noqa: E402
 
 DEFAULT_CSV = ROOT / "ml" / "data" / "raw" / "PhiUSIIL_Phishing_URL_Dataset.csv"
 MODEL_DIR = ROOT / "ml" / "models"
 SEED = 42
 
-# Probabilities that matter to the backend's blend (scoring.score):
+# The backend's blend (scoring.score) reads the score on a fixed scale:
 #   p >= 0.43 alone pushes a clean-looking link to Suspicious (score >= 30),
-#   p >= 0.80 adds the "model finds this typical of phishing" reason.
-SUSPICIOUS_P = 0.43
-HIGH_P = 0.80
+#   p >= 0.80 adds the "throwaway name" reason.
+# Raw scores are calibrated on the validation set so these mean a fixed
+# false-alarm rate on safe domains.
+SUSPICIOUS_P, SUSPICIOUS_FPR = 0.43, 0.0275
+HIGH_P, HIGH_FPR = 0.80, 0.001
 
 SANITY_SAFE = [
     "en.wikipedia.org", "www.sbi.co.in", "www.onlinesbi.sbi", "www.amazon.in", "www.flipkart.com",
@@ -52,6 +59,16 @@ SANITY_SAFE = [
 SANITY_PHISH = [
     "sbi-kyc-update.xyz", "hdfc-secure-login.top", "onlinesbi-verify.web.app", "parivahan-echallan.in",
     "secure-paytm-refund-claim.com", "login-amazon-in-account.icu", "a8x2kq9z.bond", "kyc-update-sbi.online",
+]
+# Real Indian sites that are not on the backend allowlist, so the model does judge them.
+# The training data has few Indian sites; this catches models that learn ".in = phishing".
+SANITY_INDIA = [
+    "groww.in", "bescom.co.in", "licindia.in", "bsnl.co.in", "kseb.in", "airtel.in", "nykaa.com", "meesho.com",
+    "policybazaar.com", "practo.com", "cred.club", "upstox.com", "angelone.in", "ndtv.com", "thehindu.com",
+    "moneycontrol.com", "makemytrip.com", "redbus.in", "ixigo.com", "urbancompany.com", "lenskart.com",
+    "bookmyshow.com", "justdial.com", "naukri.com", "shiksha.com", "byjus.com", "unacademy.com", "tatacliq.com",
+    "croma.com", "dmart.in", "zerodha.com", "swiggy.com", "myntra.com", "bigbasket.com", "apollohospitals.com",
+    "manipalhospitals.com", "nptel.ac.in", "rgukt.ac.in", "tnebnet.org", "mahadiscom.in",
 ]
 
 
@@ -122,48 +139,68 @@ def main() -> None:
     assert not set(groups[tr]) & set(groups[te])
 
     X = featurize(hosts)
-    print(f"features: {X.shape[1]} ({time.time() - t0:.0f}s)")
+    labels = np.array([domain_label(h) for h in hosts])
+    print(f"features: {X.shape[1]} hand-made + character n-grams ({time.time() - t0:.0f}s)")
 
-    candidates = {
-        "logistic_regression": make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, C=1.0)),
-        "gradient_boosting": HistGradientBoostingClassifier(
-            max_iter=400, learning_rate=0.08, max_leaf_nodes=31, l2_regularization=1.0, random_state=SEED
-        ),
-    }
-    results = {}
-    for name, m in candidates.items():
-        m.fit(X[tr], y[tr])
-        results[name] = metrics(y[va], m.predict_proba(X[va])[:, 1])
-        print(f"[val] {name}: {json.dumps(results[name])}")
+    # Baseline: the previous model (hand-made features only), for comparison.
+    base = HistGradientBoostingClassifier(
+        max_iter=400, learning_rate=0.08, max_leaf_nodes=31, l2_regularization=1.0, random_state=SEED
+    ).fit(X[tr], y[tr])
+    baseline = {"validation": metrics(y[va], base.predict_proba(X[va])[:, 1]),
+                "test": metrics(y[te], base.predict_proba(X[te])[:, 1])}
+    print(f"[baseline test] {json.dumps(baseline['test'])}")
 
-    best = max(results, key=lambda n: results[n]["roc_auc"])
-    model = candidates[best]
-    test = metrics(y[te], model.predict_proba(X[te])[:, 1])
-    print(f"[test] {best}: {json.dumps(test, indent=1)}")
+    vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), min_df=5, sublinear_tf=True).fit(labels[tr])
+    scaler = StandardScaler().fit(X[tr])
+
+    def rows(idx_labels, idx_X):
+        return hstack([vec.transform(idx_labels), csr_matrix(scaler.transform(idx_X))]).tocsr()
+
+    clf = LogisticRegression(max_iter=3000, C=1.0).fit(rows(labels[tr], X[tr]), y[tr])
+
+    def raw(hs):
+        return clf.predict_proba(rows([domain_label(h) for h in hs], featurize(hs)))[:, 1]
+
+    # Calibrate on validation: map the raw score at each false-alarm rate onto the backend's fixed scale.
+    raw_va = clf.predict_proba(rows(labels[va], X[va]))[:, 1]
+    neg_va = raw_va[y[va] == 0]
+    t_s, t_h = float(np.quantile(neg_va, 1 - SUSPICIOUS_FPR)), float(np.quantile(neg_va, 1 - HIGH_FPR))
+    assert 0 < t_s < t_h < 1, (t_s, t_h)
+    calibration = {"raw": [0.0, t_s, t_h, 1.0], "p": [0.0, SUSPICIOUS_P, HIGH_P, 1.0]}
+
+    def p(hs_or_raw):
+        return np.interp(hs_or_raw, calibration["raw"], calibration["p"])
+
+    results = {"validation": metrics(y[va], p(raw_va)),
+               "test": metrics(y[te], p(clf.predict_proba(rows(labels[te], X[te]))[:, 1]))}
+    print(f"[test] {json.dumps(results['test'], indent=1)}")
 
     sanity = {}
-    for label, hs in (("safe", SANITY_SAFE), ("phishing", SANITY_PHISH)):
-        p = model.predict_proba(featurize(hs))[:, 1]
-        sanity[label] = {h: round(float(v), 3) for h, v in zip(hs, p)}
+    for name, hs in (("safe", SANITY_SAFE), ("phishing", SANITY_PHISH), ("india_safe", SANITY_INDIA)):
+        sanity[name] = {h: round(float(v), 3) for h, v in zip(hs, p(raw(hs)))}
+    sanity["india_safe_flagged"] = sorted(h for h, v in sanity["india_safe"].items() if v >= SUSPICIOUS_P)
     print("[sanity]", json.dumps(sanity, indent=1))
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     meta = {
-        "model": best,
+        "model": "char_ngram_logistic_regression",
+        "inputs": "character 2-5-grams of the domain name part (no suffix) + hand-made domain features",
         "feature_names": list(DOMAIN_FEATURE_NAMES),
         "scope": "registered domain only (no subdomain, path or scheme)",
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "dataset": "UCI PhiUSIIL Phishing URL Dataset (id 967), CC BY 4.0",
         "n_domains": {"train": int(len(tr)), "val": int(len(va)), "test": int(len(te))},
         "split": "GroupShuffleSplit by registered domain, 70/15/15",
-        "validation": results,
-        "test": test,
+        "calibration": {**calibration, "suspicious_fpr": SUSPICIOUS_FPR, "high_fpr": HIGH_FPR},
+        **results,
+        "baseline_handcrafted_gradient_boosting": baseline,
         "sanity": sanity,
     }
-    joblib.dump({"model": model, "feature_names": list(DOMAIN_FEATURE_NAMES), "meta": meta},
+    joblib.dump({"vectorizer": vec, "scaler": scaler, "model": clf, "calibration": calibration,
+                 "feature_names": list(DOMAIN_FEATURE_NAMES), "meta": meta},
                 MODEL_DIR / "url_domain_model.joblib")
     (MODEL_DIR / "url_domain_model.metrics.json").write_text(json.dumps(meta, indent=2))
-    print(f"saved {best} to {MODEL_DIR / 'url_domain_model.joblib'} ({time.time() - t0:.0f}s)")
+    print(f"saved to {MODEL_DIR / 'url_domain_model.joblib'} ({time.time() - t0:.0f}s)")
 
 
 if __name__ == "__main__":
