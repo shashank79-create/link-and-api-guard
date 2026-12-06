@@ -91,8 +91,28 @@ def test_redirect_to_trusted_site_is_fine():
 
 def test_redirect_to_lookalike_is_flagged():
     d = analyze(result("https://bit.ly/abc", page_url="https://hdfcbsnk.com/login"), "<html></html>", 20, [])
-    assert "redirect_other_site" in d.signals and "lookalike_domain" in d.signals
+    assert "lookalike_domain" in d.signals
     assert d.verdict != "safe"
+    # A normal link that bounces to another site still counts the redirect.
+    d = analyze(result("https://offers.example.org/x", page_url="https://hdfcbsnk.com/login"), "<html></html>", 20, [])
+    assert "redirect_other_site" in d.signals
+
+
+def test_shortener_to_its_own_homepage_with_tracking_frames_is_safe():
+    # Live bit.ly result: SVG icon <title>s and an analytics iframe made it Suspicious 34.
+    dom = """<html><head><title>Bitly | Short URLs, QR Codes, and More</title></head><body>
+    <svg><title>Search Icon</title></svg><a>Create a Short Link</a>
+    <iframe src="https://www.googletagmanager.com/ns.html" height="0" width="0" style="display:none"></iframe>
+    </body></html>"""
+    d = analyze(result("https://bit.ly/", page_url="https://bitly.com/"), dom, 19, [])
+    assert d.redirected and d.final_domain == "bitly.com"
+    assert d.verdict == "safe"
+    assert d.page_title == "Bitly | Short URLs, QR Codes, and More"
+
+
+def test_hidden_frame_counts_on_a_page_asking_for_secrets():
+    d = analyze(result("https://sbi-kyc.example-host.in/login"), SBI_PHISH_HTML, fast_score=40, fast_reasons=["x"])
+    assert "hidden_iframe" in d.signals
 
 
 def test_government_payment_page_on_private_site():

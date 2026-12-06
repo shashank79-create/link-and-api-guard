@@ -53,6 +53,7 @@ class _PageParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title = ""
         self._in_title = False
+        self._title_done = False
         self._skip = 0
         self._text: list[str] = []
         self._text_len = 0
@@ -65,7 +66,8 @@ class _PageParser(HTMLParser):
         a = {k.lower(): (v or "") for k, v in attrs}
         if tag in _SKIP_TEXT_TAGS:
             self._skip += 1
-        elif tag == "title":
+        elif tag == "title" and not self._skip and not self._title_done:
+            # Only the page's first <title>: SVG icons carry their own ("Search Icon").
             self._in_title = True
         elif tag == "input":
             if a.get("type", "").lower() == "password":
@@ -92,8 +94,9 @@ class _PageParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag in _SKIP_TEXT_TAGS and self._skip:
             self._skip -= 1
-        elif tag == "title":
+        elif tag == "title" and self._in_title:
             self._in_title = False
+            self._title_done = True
 
     def handle_data(self, data):
         if self._in_title and len(self.title) < 300:
@@ -210,6 +213,11 @@ def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[s
             page_title=title, malicious_by_urlscan=True,
         )
 
+    try:
+        from_shortener = extract_features(normalize(task_url)).is_shortener
+    except UrlRejected:
+        from_shortener = False
+
     final_norm = None
     final_allowlisted = False
     try:
@@ -224,7 +232,9 @@ def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[s
         hits.append(RuleHit("urlscan_suspicious", 15, "urlscan.io's sandbox found suspicious behaviour on the page."))
 
     if redirected and not final_allowlisted:
-        hits.append(RuleHit("redirect_other_site", 15, f"Sends you on to a different website: {final_domain}."))
+        # Redirecting is a shortener's job; the destination is judged by the checks below.
+        if not from_shortener:
+            hits.append(RuleHit("redirect_other_site", 15, f"Sends you on to a different website: {final_domain}."))
         if final_norm is not None and final_feats is not None:
             hits += brand_impersonation(final_norm, final_feats)
             if (h := lookalike_domain(final_norm, final_feats)) is not None:
@@ -242,7 +252,7 @@ def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[s
         if facts.external_form_domains and asks_secrets:
             d = sorted(facts.external_form_domains)[0]
             hits.append(RuleHit("external_form", 20, f"What you type is sent to a different website ({d})."))
-        if facts.hidden_iframes:
+        if facts.hidden_iframes and asks_secrets:  # alone it's just analytics/ads, on most big sites
             hits.append(RuleHit("hidden_iframe", 10, "The page hides invisible frames that load other content."))
 
         for brand, (keywords, official) in BRANDS.items():
