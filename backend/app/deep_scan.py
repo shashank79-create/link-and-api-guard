@@ -189,6 +189,21 @@ def _requested_apk(result: dict) -> bool:
     return False
 
 
+_BOT_CHECK_TITLES = ("just a moment", "verify you are human", "attention required", "access denied",
+                     "captcha", "are you a robot", "security check", "ddos protection")
+
+
+def page_was_hidden(page: dict, dom: str | None, title: str) -> bool:
+    """True when the sandbox did not get to see the real page: an HTTP error (taken down,
+    suspended, blocked), a bot check or CAPTCHA wall, or no page at all."""
+    try:
+        status = int(str(page.get("status") or "0")[:3])
+    except ValueError:
+        status = 0
+    t = title.lower()
+    return status >= 400 or not dom or len(dom) < 200 or any(b in t for b in _BOT_CHECK_TITLES)
+
+
 def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[str]) -> DeepResult:
     task_url = (result.get("task") or {}).get("url", "")
     page = result.get("page") or {}
@@ -285,6 +300,13 @@ def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[s
     # The sandbox saw the real page, so its findings count fully; the fast-check
     # score (from the link text alone) counts half.
     total = max(0, min(100, deep + fast_score // 2))
+    # An error, bot check or empty page is not evidence of safety: keep the link-based warning,
+    # but only when the link had a real warning sign. Big real sites (ajio.com, 1mg.com) also
+    # block scanners, and their fast-check score came from the ML model alone.
+    link_warned = any(not r.startswith(("No warning signs", "The website has existed")) for r in fast_reasons)
+    hidden = page_was_hidden(page, dom, title) and link_warned
+    if hidden:
+        total = max(total, min(100, fast_score))
     hits.sort(key=lambda h: h.weight, reverse=True)
     reasons = [h.reason for h in hits[:3]]
     for r in fast_reasons:
@@ -292,7 +314,9 @@ def analyze(result: dict, dom: str | None, fast_score: int, fast_reasons: list[s
             break
         if r not in reasons and not r.startswith("No warning signs"):
             reasons.append(r)
-    if not reasons:
+    if hidden:
+        reasons.append("The sandbox could not see the real page (error, bot check or empty page), so this is judged from the link.")
+    elif not reasons:
         reasons = ["The sandbox visit found no login forms, app downloads or brand impersonation."]
     return DeepResult(
         verdict=verdict_for(total), score=total, reasons=reasons, signals=[h.code for h in hits],

@@ -72,9 +72,12 @@ async def main() -> None:
     ap.add_argument("--n-phish", type=int, default=100)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--deep-concurrency", type=int, default=4)
+    ap.add_argument("--feed", type=Path, default=DATA / "openphish_feed.txt")
+    ap.add_argument("--tag", default="", help="suffix for output files, e.g. 'before' / 'after'")
     args = ap.parse_args()
+    sfx = f"_{args.tag}" if args.tag else ""
 
-    sets = {"phishing": load_phish(DATA / "openphish_feed.txt", args.n_phish, args.seed),
+    sets = {"phishing": load_phish(args.feed, args.n_phish, args.seed),
             "safe": load_safe(DATA / "safe_links.txt")}
     print({k: len(v) for k, v in sets.items()}, flush=True)
 
@@ -118,12 +121,13 @@ async def main() -> None:
         r["final"] = deep["verdict"] if deep.get("status") == "done" else r["fast"]["verdict"]
 
     DATA.mkdir(parents=True, exist_ok=True)
-    (DATA / "link_eval_rows.json").write_text(json.dumps(rows, indent=1))
+    (DATA / f"link_eval_rows{sfx}.json").write_text(json.dumps(rows, indent=1))
     summary = summarize(rows)
     summary["run"] = {"date_utc": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "server": args.server,
-                      "seed": args.seed, "phishing_source": "OpenPhish public feed snapshot, one URL per host"}
+                      "seed": args.seed, "feed": args.feed.name, "tag": args.tag,
+                      "phishing_source": "OpenPhish public feed snapshot, one URL per host"}
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "link_eval_summary.json").write_text(json.dumps(summary, indent=2))
+    (RESULTS / f"link_eval_summary{sfx}.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
 
 

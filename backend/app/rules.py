@@ -30,6 +30,23 @@ BRANDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "WhatsApp": (("whatsapp",), ("whatsapp.com", "whatsapp.net")),
     "Electricity board": (("bescom", "tneb", "mseb", "mahadiscom", "tsspdcl", "apspdcl", "bses", "tatapower"),
                           ("bescom.co.in", "tnebltd.gov.in", "mahadiscom.in", "tssouthernpower.com", "apspdcl.in", "bsesdelhi.com", "tatapower.com")),
+    # Global brands phishing targets most. Left out: brands whose real domain is a letter or
+    # two from a common word (binance~finance, telegram~telegraph, icloud~cloud, xfinity~infinity),
+    # which would make lookalike_domain flag real sites.
+    "Instagram": (("instagram",), ("instagram.com",)),
+    "Facebook": (("facebook",), ("facebook.com", "fb.com")),
+    "Netflix": (("netflix",), ("netflix.com",)),
+    "PayPal": (("paypal",), ("paypal.com", "paypal.me")),
+    "Microsoft": (("microsoft", "office365", "sharepoint"), ("microsoft.com", "microsoftonline.com", "office365.com", "sharepoint.com")),
+    "Coinbase": (("coinbase",), ("coinbase.com",)),
+    "MetaMask": (("metamask",), ("metamask.io",)),
+    "Trezor": (("trezor",), ("trezor.io",)),
+    "DHL": (("dhl",), ("dhl.com",)),
+    "FedEx": (("fedex",), ("fedex.com",)),
+    "USPS": (("usps",), ("usps.com",)),
+    "Steam": (("steamcommunity", "steampowered"), ("steamcommunity.com", "steampowered.com")),
+    "Roblox": (("roblox",), ("roblox.com",)),
+    "DocuSign": (("docusign",), ("docusign.com", "docusign.net")),
 }
 
 # Words that point to a government service; on a non-government domain they are a red flag.

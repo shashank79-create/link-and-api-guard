@@ -79,8 +79,9 @@ class Checker:
             return done(verdict="dangerous", score=100, layer=1,
                         reasons=[f"Reported as a scam site ({blocked[1]})."])
         def needs_deep(verdict: str) -> bool:
-            # A short link hides its destination: never treat it as settled without the sandbox.
-            return verdict == "suspicious" or (f.is_shortener and verdict != "dangerous")
+            # A short link hides its destination, and anyone can publish on free hosting
+            # (71% of fresh phishing in our evaluation): never settle these without the sandbox.
+            return verdict == "suspicious" or ((f.is_shortener or f.is_free_hosting) and verdict != "dangerous")
 
         if (cached := self.db.get_verdict(u.url_hash)) is not None:
             return done(verdict=cached.verdict, score=cached.score, layer=1, cached=True,

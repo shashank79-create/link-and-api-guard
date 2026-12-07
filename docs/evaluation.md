@@ -1,6 +1,8 @@
 # Evaluation
 
-Run on 6 Dec 2026 against the backend version deployed on Render (commit `aef5ec7`), started locally with an empty cache so no link was pre-answered. Reproduce with `eval/run_link_eval.py` (see the end of this page).
+**Summary.** On fresh phishing links reported the same day, Google Safe Browsing alone flagged 15–17%. Link & APK Guard flagged 58% at first (section 1) and **78% after the fixes that analysis pointed to** (section 1b, measured on a new, unseen sample), with **no false alarms on 99 real safe links** in either run. The fast check answers in about 0.1 s (median); a sandbox scan, when needed, in about 22 s.
+
+Section 1 was run on 6 Dec 2026 against the backend version deployed on Render (commit `aef5ec7`), started locally with an empty cache so no link was pre-answered. Reproduce with `eval/run_link_eval.py` (see the end of this page).
 
 ## 1. Fresh-link test: Link & APK Guard vs Google Safe Browsing alone
 
@@ -55,11 +57,42 @@ Run on 6 Dec 2026 against the backend version deployed on Render (commit `aef5ec
 - **The safe set is small and hand-picked**, so 0% false alarms means "none in these 99", not "never". A larger safe set (e.g. the Tranco top sites filtered to India) would give a tighter estimate.
 - **One snapshot, one day.** Phishing pages are taken down within hours; some were probably already offline when scanned, which is a cause of the 6 downgrades.
 
-### Fixes these results point to
+## 1b. Fixes from this analysis, measured on a fresh sample (7 Dec 2026)
 
-1. **Send free-hosting links to the sandbox,** as shortened links already are. This targets the largest group of misses (31 of 42).
-2. **Do not lower a warning when the sandbox page is empty, offline or shows nothing:** lack of evidence on a page is not evidence of safety.
-3. **Add common global brands** (Instagram, Facebook, Netflix, PayPal, Coinbase, Ledger, Microsoft, Apple…) to the brand list used on scanned pages.
+### What changed
+
+1. **Free-hosting links always get a sandbox scan,** as shortened links already did (`checker.py`).
+2. **A page the sandbox could not see does not lower a warning** (`deep_scan.py`). Looking at the 6 downgrades above: one returned 403 behind a "just a moment" bot check, one a "Verify you are human" CAPTCHA, one 402 (suspended). Now, when the page is an HTTP error, a bot check or empty, the link-based score stands, but only if the link itself had a real warning sign. Real sites also block scanners (ajio.com "Access Denied", 1mg.com Cloudflare check); without that condition their model-only score of 31–37 stayed Suspicious.
+3. **14 global brands added** to the brand rules (Instagram, Facebook, Netflix, PayPal, Microsoft, Coinbase, MetaMask, Trezor, DHL, FedEx, USPS, Steam, Roblox, DocuSign). Brands whose real domain is a letter or two from a common word were left out (Binance ~ finance, Telegram ~ telegraph, iCloud ~ cloud), because the lookalike rule would then flag real sites.
+
+### Method (kept fair)
+
+- **Fresh, unseen phishing:** the next day's OpenPhish feed, keeping only sites that were **not** in the first day's feed (165 links), so nothing used to design the fixes is in the test. 100 sampled, one per site.
+- **Same links, old vs new code:** the code before the fixes (commit `b92c395`) and after were run side by side on exactly the same 100 phishing and 99 safe links, each with an empty cache.
+- urlscan.io allows 100 private scans per hour; running both back to back used it up, and 10 of the new code's scans were refused. Those 10 were re-run after the hourly reset (`eval/retry_rate_limited.py`).
+- The refinement to fix 2 (the "real warning sign" condition) was found from 2 safe links in this run. It changes only how a saved sandbox result is read, so its effect was measured by re-reading the same saved results (`eval/recompute_deep.py`), not with new scans. The re-read reproduced 59 of 60 earlier verdicts exactly; the 60th had been marked malicious by urlscan.io in the meantime.
+
+### Results
+
+| Same 100 fresh phishing + 99 safe links | Before fixes | After fixes |
+|---|---|---|
+| Google Safe Browsing alone, phishing flagged | 15% | 15% |
+| **Phishing flagged (final answer)** | 59% | **78%** |
+| of which Dangerous | 48% | 64% |
+| Flagged by the app but not by Safe Browsing | 44% | 63% |
+| Missed by the app but flagged by Safe Browsing | 0% | 0% |
+| **Safe links flagged (final answer)** | 0 / 99 | **0 / 99** |
+| Sandbox scans needed: phishing / safe | 47 / 7 | 59 / 7 |
+| Fast check, median / 95th percentile | 0.11 s / 0.80 s | 0.11 s / 0.70 s |
+| Sandbox scan, median / 95th percentile | 24 s / 53 s | 21 s / 50 s |
+
+The fixes raised the share of fresh phishing caught from 59% to 78%, about **5 times Safe Browsing alone**, with no false alarms on the safe set and no slower fast check.
+
+### Still missed (22 of 100) and what would catch them
+
+- **Publishing platforms not yet on the free-hosting list (12):** `gitbook.io` (6 fake crypto-wallet login pages), `zapier.app`, `wasmer.app`, `bolt.host`, `backblazeb2.com`, `azurefd.net`, `my.id`. Adding them is the obvious next step, but they were found in this test set, so the gain must be measured on a later feed.
+- **Sandbox saw a page with nothing it recognises (4),** e.g. two fake Binance pages on Vercel (Binance is deliberately not in the brand list, see above) and a betting site.
+- **Ordinary-looking domains with no warning sign (5),** and 1 sandbox timeout.
 
 ## 2. ML model (domain names)
 
@@ -99,3 +132,5 @@ backend\.venv\Scripts\python eval\run_link_eval.py --server http://127.0.0.1:800
 ```
 
 Writes `eval/results/link_eval_summary.json` (committed) and `eval/data/link_eval_rows.json` (per link; not committed because it lists live phishing URLs). Results will differ on another day because the feed changes.
+
+For a before/after comparison, run two servers (old code on another port) and pass `--feed <file> --tag before|after` to `run_link_eval.py`; keep under urlscan's 100 private scans per hour, or re-run refused scans with `eval/retry_rate_limited.py`. Results: `eval/results/link_eval_summary_before.json` and `_after.json`.

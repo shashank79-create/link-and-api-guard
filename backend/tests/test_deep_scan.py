@@ -1,5 +1,7 @@
 """Page analysis tests. All pages here are small synthetic HTML strings."""
 
+import pytest
+
 from app.deep_scan import analyze, clean_title, parse_page
 
 SBI_PHISH_HTML = """
@@ -134,6 +136,38 @@ def test_malformed_html_and_hostile_title_do_not_break():
     assert clean_title("ok‮title") == "oktitle"
 
 
-def test_no_dom_falls_back_to_fast_score():
+def test_no_dom_keeps_fast_score():
     d = analyze(result("https://x.example.org/"), None, 80, ["Uses the name SBI…"])
-    assert d.score == 40 and d.reasons == ["Uses the name SBI…"]
+    assert d.score == 80 and d.reasons[0] == "Uses the name SBI…"
+    assert "could not see the real page" in d.reasons[-1]
+
+
+@pytest.mark.parametrize("status,title", [("403", "Just a moment..."), ("200", "Verify you are human"), ("402", "certyis.help")])
+def test_bot_check_or_error_page_does_not_lower_a_warning(status, title):
+    # Live phishing pages from the evaluation that the sandbox could not see; they used to be halved to Safe.
+    r = result("https://aramex.qn-track-au.com/")
+    r["page"]["status"] = status
+    dom = f"<html><head><title>{title}</title></head><body>{'<p>wait</p>' * 30}</body></html>"
+    d = analyze(r, dom, 48, ["The website was registered only 1 days ago."])
+    assert d.score == 48 and d.verdict == "suspicious"
+
+
+def test_blocked_page_does_not_keep_a_model_only_warning():
+    # Live: ajio.com returns 403 "Access Denied" to scanners; its 31 came only from the ML model.
+    r = result("https://www.ajio.com/")
+    r["page"]["status"] = "403"
+    dom = "<html><head><title>Access Denied</title></head><body>" + "<p>denied</p>" * 30 + "</body></html>"
+    d = analyze(r, dom, 31, ["No warning signs found in the link.", "The website has existed for 20+ years."])
+    assert d.verdict == "safe"
+
+
+def test_real_page_with_nothing_wrong_still_clears_a_weak_warning():
+    r = result("https://www.ajio.com/")
+    r["page"]["status"] = "200"
+    assert analyze(r, BAKERY_HTML * 2, 31, []).verdict == "safe"
+
+
+def test_page_imitating_a_global_brand_is_flagged():
+    dom = "<html><head><title>Instagram</title></head><body><form><input type=password name=pass></form></body></html>"
+    d = analyze(result("https://instagramchatsview999.blogspot.com/"), dom, 29, [])
+    assert "brand_page_asks_secrets" in d.signals and d.verdict != "safe"

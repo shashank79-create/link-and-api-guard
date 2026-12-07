@@ -90,6 +90,17 @@ def test_shortener_needs_deep_scan(client):
     assert "Shortened link" in r["reasons"][0]
 
 
+def test_free_hosting_page_always_gets_a_sandbox_scan(client):
+    # 71% of fresh phishing in the evaluation was on free hosting, mostly scored just under Suspicious.
+    r = client.post("/v1/check", json={"url": "https://trezos-uite-apps.pages.dev/"}).json()
+    assert r["verdict"] != "dangerous" and r["needs_deep_scan"] is True
+
+
+def test_global_brand_in_address_is_flagged(client):
+    r = client.post("/v1/check", json={"url": "https://instagramloginsignup.vercel.app/"}).json()
+    assert r["verdict"] != "safe" and any("Instagram" in x for x in r["reasons"])
+
+
 def test_verdict_without_safe_browsing_is_cached_briefly(client):
     # Live test finding: a cold connection made Safe Browsing miss its deadline,
     # and the resulting "safe" was cached for 24 h. Now it is kept 5 minutes.
