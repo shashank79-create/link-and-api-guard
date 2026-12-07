@@ -2,6 +2,8 @@
 
 **Summary.** On fresh phishing links reported the same day, Google Safe Browsing alone flagged 15–17%. Link & APK Guard flagged 58% at first (section 1) and **78% after the fixes that analysis pointed to** (section 1b, measured on a new, unseen sample), with **no false alarms on 99 real safe links** in either run. The fast check answers in about 0.1 s (median); a sandbox scan, when needed, in about 22 s.
 
+**APKs (section 3):** 26 of 30 recent malware files caught as Dangerous by fingerprint (the 4 misses were too new for VirusTotal), but 10 of 30 real Play Store apps were rated Suspicious because of their permissions: the APK rules need loosening for well-known, clean apps.
+
 Section 1 was run on 6 Dec 2026 against the backend version deployed on Render (commit `aef5ec7`), started locally with an empty cache so no link was pre-answered. Reproduce with `eval/run_link_eval.py` (see the end of this page).
 
 ## 1. Fresh-link test: Link & APK Guard vs Google Safe Browsing alone
@@ -108,7 +110,43 @@ Held-out test set of 26,309 domains from the UCI PhiUSIIL dataset; full details 
 
 ## 3. APK check
 
-Not yet measured. Tested by hand on a real phone (Android, model CPH2629): the official Chrome APK was rated Safe (14/100, 0 of 64 VirusTotal engines), and a debug-signed test app Safe (15/100) with the warning "signed with a developer test key". A proper test needs known Android malware hashes (e.g. from MalwareBazaar, which requires a free API key) against Play Store apps.
+Run on 7 Dec 2026 against the current backend, locally, with an empty cache (`eval/run_apk_eval.py`).
+
+### Method
+
+- **Malware set:** the 30 most recent Android samples on [MalwareBazaar](https://bazaar.abuse.ch/) (first seen 6–7 Dec 2026; RATs, bankers and droppers). **Only their SHA-256 fingerprints were used; no malware file was downloaded.** So these reports carry the fingerprint alone: this half measures the **VirusTotal fingerprint layer**, not the permission rules, which need the file.
+- **Safe set:** 30 Play Store apps installed on a test phone (the first 30 by package name, a–j; 4 more were skipped because the SDK tools could not read them). Each app's file was copied to the PC, read with the Android SDK's `aapt` and `apksigner` (permissions, accessibility / notification / device-admin services, signing certificate), then deleted. These get the **full check**, exactly as the phone sends it.
+
+### Results
+
+| | Malware (30) | Play Store apps (30) |
+|---|---|---|
+| **Flagged (Suspicious or Dangerous)** | **26 (87%)** | **10 (33%)**: false alarms |
+| Dangerous | 26 | 0 |
+| Known to VirusTotal | 26 | 30 |
+| Median time per check | 0.50 s | 0.52 s |
+
+- **Every malware file VirusTotal knew was caught as Dangerous 100/100** (3 to 26 engines flagged each). The 4 misses were remote-access trojans (AetherC2, FoxRemote/BadPack) first seen by MalwareBazaar within the previous day and **never seen by VirusTotal**, so a fingerprint lookup cannot catch them. On a phone, the permission rules would still look at these files (such trojans typically ask for Accessibility and SMS), but this test could not measure that without the files.
+- **No real app was rated Dangerous**, but **10 of 30 were rated Suspicious**. That is too many for an app meant to interrupt the user only when it matters:
+
+| Why the real app was flagged | Apps |
+|---|---|
+| Reads SMS (OTP autofill, delivery tracking) | Flipkart, FamPay, MyJio, Apollo 24/7 |
+| Uses Accessibility access | Duolingo, a launcher, an app blocker |
+| Reads notifications | Perplexity |
+| Device administrator | Microsoft Authenticator |
+| "Calls itself Amazon" | Amazon Prime Video (`com.amazon.avod.thirdpartyclient`), missing from the official Amazon package list |
+
+All 10 are known to VirusTotal with 0 engines flagging them; the rules already halve permission weights in that case, but SMS reading, Accessibility and device-admin still cross the Suspicious line on their own.
+
+### What these numbers mean, and limits
+
+- The fingerprint layer is strong on **known** malware and blind to **brand-new** files (here 4 of 30, all less than a day old).
+- The permission rules are **too strict for popular, VirusTotal-clean apps**. A fix should trust the permissions less when the file is widely known and clean, and add official package names such as Prime Video; it must then be measured on the **other 45 Play Store apps** on the phone, which were not used here.
+- 30 + 30 is a small sample. The safe set is one person's phone, Indian-market apps, and the first 30 alphabetically.
+- The installed-app certificate was set to the app's own certificate (the "reinstall / update" case), so the "signed by someone else" rule could not fire.
+
+Earlier hand tests on a real phone (Android, model CPH2629): the official Chrome APK was rated Safe (14/100, 0 of 64 VirusTotal engines), and a debug-signed test app Safe (15/100) with the warning "signed with a developer test key".
 
 ## 4. On-device checks (real phone, 5 Dec 2026)
 
@@ -132,5 +170,14 @@ backend\.venv\Scripts\python eval\run_link_eval.py --server http://127.0.0.1:800
 ```
 
 Writes `eval/results/link_eval_summary.json` (committed) and `eval/data/link_eval_rows.json` (per link; not committed because it lists live phishing URLs). Results will differ on another day because the feed changes.
+
+APK check (needs `MALWAREBAZAAR_API_KEY` in `backend/.env` and a phone on USB for the safe apps):
+
+```powershell
+backend\.venv\Scripts\python evalun_apk_eval.py collect-safe --n 30
+backend\.venv\Scripts\python evalun_apk_eval.py run --server http://127.0.0.1:8000
+```
+
+Writes `eval/results/apk_eval_summary.json`; per-sample rows stay in `eval/data/`.
 
 For a before/after comparison, run two servers (old code on another port) and pass `--feed <file> --tag before|after` to `run_link_eval.py`; keep under urlscan's 100 private scans per hour, or re-run refused scans with `eval/retry_rate_limited.py`. Results: `eval/results/link_eval_summary_before.json` and `_after.json`.

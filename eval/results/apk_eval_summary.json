@@ -1,0 +1,26 @@
+{
+  "malware": {
+    "n": 30,
+    "flagged": 0.867,
+    "dangerous": 0.867,
+    "virustotal_known": 0.867,
+    "virustotal_3plus_engines": 0.867,
+    "virustotal_unavailable": 0,
+    "median_ms": 501.5
+  },
+  "safe": {
+    "n": 30,
+    "flagged": 0.333,
+    "dangerous": 0.0,
+    "virustotal_known": 1.0,
+    "virustotal_3plus_engines": 0.0,
+    "virustotal_unavailable": 0,
+    "median_ms": 516.5
+  },
+  "run": {
+    "date_utc": "2026-12-07 17:11",
+    "server": "http://127.0.0.1:8002",
+    "malware_source": "MalwareBazaar, most recent Android (apk) samples, hash only",
+    "safe_source": "Play Store apps installed on a test phone, full metadata"
+  }
+}
