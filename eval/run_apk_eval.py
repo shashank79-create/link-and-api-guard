@@ -79,9 +79,12 @@ def read_apk(apk: Path) -> dict:
     }
 
 
-def collect_safe(n: int) -> None:
+def collect_safe(n: int, tag: str) -> None:
     lines = sh(ADB, "shell", "pm", "list", "packages", "-3", "-i").splitlines()
     play = sorted(m.group(1) for l in lines if (m := re.match(r"package:(\S+)\s+installer=com\.android\.vending", l.strip())))
+    if tag:  # a held-out set: only apps not in the first safe set
+        used = {r["package_name"] for r in json.loads((DATA / "apk_safe_reports.json").read_text())}
+        play = [p for p in play if p not in used]
     print(f"{len(play)} Play Store apps on the phone; reading up to {n}", flush=True)
     tmp = DATA / "apk_tmp"
     tmp.mkdir(parents=True, exist_ok=True)
@@ -104,7 +107,7 @@ def collect_safe(n: int) -> None:
             print(f"  {pkg}: skipped ({e.returncode})", flush=True)
         finally:
             local.unlink(missing_ok=True)  # the user's apps are not kept
-    (DATA / "apk_safe_reports.json").write_text(json.dumps(reports, indent=1))
+    (DATA / f"apk_safe_reports{sfx(tag)}.json").write_text(json.dumps(reports, indent=1))
     print(f"saved {len(reports)} safe app reports")
 
 
@@ -125,9 +128,13 @@ def malware_reports(n: int) -> list[dict]:
 
 # ---------- run ----------
 
-def run(server: str, n_malware: int, pace_s: float, only: list[str]) -> None:
+def sfx(tag: str) -> str:
+    return f"_{tag}" if tag else ""
+
+
+def run(server: str, n_malware: int, pace_s: float, only: list[str], tag: str) -> None:
     load = {"malware": lambda: malware_reports(n_malware),
-            "safe": lambda: json.loads((DATA / "apk_safe_reports.json").read_text())}
+            "safe": lambda: json.loads((DATA / f"apk_safe_reports{sfx(tag)}.json").read_text())}
     sets = {k: load[k]() for k in only}
     print({k: len(v) for k, v in sets.items()}, flush=True)
     rows = []
@@ -146,9 +153,9 @@ def run(server: str, n_malware: int, pace_s: float, only: list[str]) -> None:
                 print(f"  {label} {i}/{len(reports)}: {v.get('verdict')} {v.get('score')} vt={vt.get('malicious')}/{vt.get('engines')}", flush=True)
                 time.sleep(pace_s)  # VirusTotal free tier: 4 lookups per minute
     for label in sets:
-        (DATA / f"apk_eval_rows_{label}.json").write_text(json.dumps([r for r in rows if r["set"] == label], indent=1))
-    rows = [r for label in ("malware", "safe") if (DATA / f"apk_eval_rows_{label}.json").exists()
-            for r in json.loads((DATA / f"apk_eval_rows_{label}.json").read_text())]
+        (DATA / f"apk_eval_rows_{label}{sfx(tag)}.json").write_text(json.dumps([r for r in rows if r["set"] == label], indent=1))
+    rows = [r for label in ("malware", "safe") if (DATA / f"apk_eval_rows_{label}{sfx(tag)}.json").exists()
+            for r in json.loads((DATA / f"apk_eval_rows_{label}{sfx(tag)}.json").read_text())]
     summary = {}
     for label in sorted({r["set"] for r in rows}):
         rs = [r for r in rows if r["set"] == label and r["verdict"]]
@@ -167,16 +174,17 @@ def run(server: str, n_malware: int, pace_s: float, only: list[str]) -> None:
                       "malware_source": "MalwareBazaar, most recent Android (apk) samples, hash only",
                       "safe_source": "Play Store apps installed on a test phone, full metadata"}
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "apk_eval_summary.json").write_text(json.dumps(summary, indent=2))
+    (RESULTS / f"apk_eval_summary{sfx(tag)}.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("collect-safe"); c.add_argument("--n", type=int, default=30)
+    c = sub.add_parser("collect-safe"); c.add_argument("--n", type=int, default=30); c.add_argument("--tag", default="")
     r = sub.add_parser("run"); r.add_argument("--server", default="http://127.0.0.1:8000")
     r.add_argument("--n-malware", type=int, default=30); r.add_argument("--pace-s", type=float, default=16.0)
     r.add_argument("--sets", nargs="+", default=["malware", "safe"], choices=["malware", "safe"])
+    r.add_argument("--tag", default="", help="e.g. holdout_before: separate safe set, rows and summary")
     a = ap.parse_args()
-    collect_safe(a.n) if a.cmd == "collect-safe" else run(a.server, a.n_malware, a.pace_s, a.sets)
+    collect_safe(a.n, a.tag) if a.cmd == "collect-safe" else run(a.server, a.n_malware, a.pace_s, a.sets, a.tag)

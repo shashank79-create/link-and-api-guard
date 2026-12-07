@@ -69,6 +69,21 @@ def test_clean_known_app_with_common_permissions_is_safe():
     assert score_apk(report(permissions=perms), VtReport(found=False)).verdict == "suspicious"
 
 
+@pytest.mark.parametrize("kw", [
+    # Real Play Store apps the evaluation rated Suspicious 32-62 on permissions alone.
+    dict(package_name="com.flipkart.android", label="Flipkart",
+         permissions=[P + "READ_SMS", P + "RECEIVE_SMS", P + "CALL_PHONE", P + "READ_CONTACTS", P + "SYSTEM_ALERT_WINDOW"]),
+    dict(package_name="com.duolingo", label="Duolingo", has_accessibility_service=True, permissions=[P + "READ_CONTACTS"]),
+    dict(package_name="ai.perplexity.app.android", label="Perplexity", has_notification_listener=True,
+         permissions=[P + "READ_CONTACTS", P + "CALL_PHONE", P + "QUERY_ALL_PACKAGES", P + "SYSTEM_ALERT_WINDOW"]),
+    dict(package_name="com.azure.authenticator", label="Authenticator", has_device_admin=True),
+    dict(package_name="com.amazon.avod.thirdpartyclient", label="Amazon Prime Video"),
+])
+def test_clean_known_real_apps_are_safe(kw):
+    v = score_apk(report(**kw), VtReport(found=True, undetected=60))
+    assert v.verdict == "safe", v.reasons
+
+
 def test_clean_virustotal_does_not_hide_scam_patterns():
     r = report(package_name="com.echallan.pay", label="RTO e-Challan",
                permissions=[P + "RECEIVE_SMS", P + "READ_SMS"], has_accessibility_service=True)

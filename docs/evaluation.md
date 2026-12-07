@@ -2,7 +2,7 @@
 
 **Summary.** On fresh phishing links reported the same day, Google Safe Browsing alone flagged 15–17%. Link & APK Guard flagged 58% at first (section 1) and **78% after the fixes that analysis pointed to** (section 1b, measured on a new, unseen sample), with **no false alarms on 99 real safe links** in either run. The fast check answers in about 0.1 s (median); a sandbox scan, when needed, in about 22 s.
 
-**APKs (section 3):** 26 of 30 recent malware files caught as Dangerous by fingerprint (the 4 misses were too new for VirusTotal), but 10 of 30 real Play Store apps were rated Suspicious because of their permissions: the APK rules need loosening for well-known, clean apps.
+**APKs (section 3):** 26 of 30 recent malware files caught as Dangerous by fingerprint (the 4 misses were too new for VirusTotal), and after a fix to the permission rules (section 3b), **0 of 39 unseen real Play Store apps** were flagged (14 of 39 before the fix).
 
 Section 1 was run on 6 Dec 2026 against the backend version deployed on Render (commit `aef5ec7`), started locally with an empty cache so no link was pre-answered. Reproduce with `eval/run_link_eval.py` (see the end of this page).
 
@@ -146,6 +146,32 @@ All 10 are known to VirusTotal with 0 engines flagging them; the rules already h
 - 30 + 30 is a small sample. The safe set is one person's phone, Indian-market apps, and the first 30 alphabetically.
 - The installed-app certificate was set to the app's own certificate (the "reinstall / update" case), so the "signed by someone else" rule could not fire.
 
+## 3b. Fix for the APK false alarms, measured on unseen apps (7 Dec 2026)
+
+### What changed (`apk.py`)
+
+1. **When VirusTotal knows the file and no engine flags it, what the app is able to do (permissions, Accessibility, notification access, device admin) counts at most 25 in total**, just below the Suspicious line (30). Before, only the plain permissions were halved; Accessibility, notification access and device admin counted in full, and SMS reading alone could cross the line. The user still sees the full "What this app can do" list.
+2. **Scam patterns keep full weight** whatever VirusTotal says: SMS reading together with Accessibility (the OTP-stealer pattern), a fake brand name, a lure name ("Wedding Invitation", "e-Challan"), a signature that does not match the installed app, a debug key. A file VirusTotal has never seen is scored as before.
+3. **Prime Video, Amazon Music, Alexa and Kindle** added to the official Amazon package list.
+
+### Method (kept fair)
+
+- The 30 apps above were used to design the fix, so it was measured on the **other 39 Play Store apps on the same phone** (6 more could not be read by the SDK tools), none of them looked at before.
+- Old code (commit `0d08642`) and new code were run on exactly the same 39 apps, sharing one cache so both saw the same VirusTotal answers.
+
+### Results
+
+| 39 unseen Play Store apps | Before fix | After fix |
+|---|---|---|
+| **Flagged** | **14 (36%)** | **0 (0%)** |
+| of which Dangerous | 1 (Truecaller, 93/100) | 0 |
+
+Flagged before: Airtel, Navi, NordVPN, Ola, ChatGPT, PhonePe, SBI YONO, Truecaller, BHIM, Swiggy, super.money, Paytm (all for reading SMS), Outlook (device admin) and Telegram (installing apps). The first 30 apps, re-scored with the new rules and their saved VirusTotal results, are also 0 of 30 flagged.
+
+**Malware is unaffected:** every malware file above was either flagged by 3+ engines (Dangerous regardless of permissions) or unknown to VirusTotal (scored as before).
+
+**The trade-off:** a malicious app that VirusTotal knows but no engine flags, and that shows none of the scam patterns, now scores Safe on its permissions. Scam APKs sent over WhatsApp are usually new files (unknown to VirusTotal, so fully scored) or already flagged, and the OTP-stealer pattern still makes it Dangerous; but this case is not covered by this test.
+
 Earlier hand tests on a real phone (Android, model CPH2629): the official Chrome APK was rated Safe (14/100, 0 of 64 VirusTotal engines), and a debug-signed test app Safe (15/100) with the warning "signed with a developer test key".
 
 ## 4. On-device checks (real phone, 5 Dec 2026)
@@ -174,8 +200,10 @@ Writes `eval/results/link_eval_summary.json` (committed) and `eval/data/link_eva
 APK check (needs `MALWAREBAZAAR_API_KEY` in `backend/.env` and a phone on USB for the safe apps):
 
 ```powershell
-backend\.venv\Scripts\python evalun_apk_eval.py collect-safe --n 30
-backend\.venv\Scripts\python evalun_apk_eval.py run --server http://127.0.0.1:8000
+backend\.venv\Scripts\python eval
+un_apk_eval.py collect-safe --n 30
+backend\.venv\Scripts\python eval
+un_apk_eval.py run --server http://127.0.0.1:8000
 ```
 
 Writes `eval/results/apk_eval_summary.json`; per-sample rows stay in `eval/data/`.

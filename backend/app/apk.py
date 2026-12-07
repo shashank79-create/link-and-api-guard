@@ -36,6 +36,9 @@ RISKY_PERMISSIONS: dict[str, tuple[int, str]] = {
     P + "REQUEST_DELETE_PACKAGES": (10, "Uninstall other apps"),
 }
 SMS_READ = {P + "RECEIVE_SMS", P + "READ_SMS"}
+# What an app is able to do, as opposed to scam patterns (fake brand, lure name, OTP-stealer combo, wrong signature).
+CAPABILITY_CODES = ("perm_", "accessibility", "notification_listener", "device_admin")
+CLEAN_CAPABILITY_CAP = 25  # below Suspicious (30)
 
 # App names scam APKs commonly use in India.
 LURE_WORDS = {
@@ -61,7 +64,8 @@ BRAND_APPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "mAadhaar": (("maadhaar", "uidai"), ("in.gov.uidai.mAadhaarPlus",)),
     "mParivahan": (("parivahan", "mparivahan"), ("com.nic.mparivahan",)),
     "WhatsApp": (("whatsapp",), ("com.whatsapp", "com.whatsapp.w4b")),
-    "Amazon": (("amazon",), ("in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping")),
+    "Amazon": (("amazon",), ("in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping",
+                              "com.amazon.avod.thirdpartyclient", "com.amazon.mp3", "com.amazon.dee.app", "com.amazon.kindle")),
     "Flipkart": (("flipkart",), ("com.flipkart.android",)),
 }
 
@@ -199,9 +203,14 @@ def score_apk(r: ApkReport, vt: VtReport | None) -> ApkVerdict:
 
     vt_clean = bool(vt and vt.found and vt.malicious == 0 and vt.engines)
     if vt_clean:
-        # A known file no engine flags: permissions alone are normal for real apps (Chrome, WhatsApp).
+        # A known file no engine flags: permissions alone are normal for real apps (Flipkart reads SMS for OTPs,
+        # Duolingo uses Accessibility), so together they count at most 25 and cannot make it Suspicious.
         # Scam patterns (OTP stealer, fake brand, lure name, wrong signature) keep full weight.
-        hits = [RuleHit(h.code, h.weight // 2, h.reason) if h.code.startswith("perm_") else h for h in hits]
+        room, capped = CLEAN_CAPABILITY_CAP, []
+        for h in sorted((h for h in hits if h.code.startswith(CAPABILITY_CODES)), key=lambda h: h.weight, reverse=True):
+            capped.append(RuleHit(h.code, min(h.weight, room), h.reason))
+            room -= capped[-1].weight
+        hits = [h for h in hits if not h.code.startswith(CAPABILITY_CODES)] + capped
 
     total = min(100, sum(h.weight for h in hits))
     hits.sort(key=lambda h: h.weight, reverse=True)
