@@ -11,8 +11,16 @@ import java.net.URLEncoder
 /**
  * Client for the Link & APK Guard backend. The phone never contacts Safe Browsing,
  * urlscan.io or VirusTotal directly: API keys stay on the server.
+ *
+ * The app ships no secret either. When the server asks for a login, this install
+ * signs up for its own random one ([saveToken]) and sends it from then on ([loadToken]).
  */
-class GuardApi(baseUrl: String, private val timeoutMs: Int = 10_000) {
+class GuardApi(
+    baseUrl: String,
+    private val timeoutMs: Int = 10_000,
+    private val loadToken: () -> String? = { null },
+    private val saveToken: (String) -> Unit = {},
+) {
 
     private val base = baseUrl.trim().trimEnd('/')
 
@@ -59,7 +67,20 @@ class GuardApi(baseUrl: String, private val timeoutMs: Int = 10_000) {
         }
     }
 
-    private suspend fun request(method: String, path: String, body: JSONObject?): JSONObject =
+    /** Signs up and tries once more if the server doesn't know this install (first use, or logins were reset). */
+    private suspend fun request(method: String, path: String, body: JSONObject?): JSONObject {
+        try {
+            return send(method, path, body)
+        } catch (e: ApiException) {
+            if (e.code != "login_required") throw e
+        }
+        val token = send("POST", "/v1/register", JSONObject()).optString("token")
+        if (token.isBlank()) throw ApiException("bad_response", "The server sent an unreadable answer.")
+        saveToken(token)
+        return send(method, path, body)
+    }
+
+    private suspend fun send(method: String, path: String, body: JSONObject?): JSONObject =
         withContext(Dispatchers.IO) {
             val conn = try {
                 open(method, base + path)
@@ -97,6 +118,7 @@ class GuardApi(baseUrl: String, private val timeoutMs: Int = 10_000) {
             readTimeout = timeoutMs
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json, image/png")
+            loadToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
     }
 
