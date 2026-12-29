@@ -12,7 +12,7 @@ copy .env.example .env   # add your Google Safe Browsing and urlscan.io keys
 .venv\Scripts\uvicorn app.main:app --reload
 ```
 
-Docs at http://127.0.0.1:8000/docs. Tests: `.venv\Scripts\python -m pytest`. `GET /health` shows whether login is on, and which of Safe Browsing, the ML model, the deep scan and VirusTotal are active.
+Docs at http://127.0.0.1:8000/docs. Tests: `.venv\Scripts\python -m pytest`. `GET /health` shows whether login is on, whether the server can see the caller's own address (it never shows the address), and which of Safe Browsing, the ML model, the deep scan and VirusTotal are active.
 
 ## API
 
@@ -47,10 +47,8 @@ For all callers together, the server also stops at 80 urlscan scans an hour (quo
 **Turning it on for the hosted server** (the order matters: app builds from before 30 Dec 2026 cannot sign in and will ask to be updated)
 1. Install the new app build. It also works with a server that has no login.
 2. Merge to `main`. Render redeploys, generates `AUTH_SECRET` and sets the rest from `render.yaml`. If the service was not created from the Blueprint, set the two variables and the start command in the dashboard.
-3. Check that `/health` says `"login": true`, then run `eval/run_abuse_test.py --server https://link-apk-guard.onrender.com`. Every line should say STOPPED.
-4. Right after that, take a phone on mobile data, clear the app's storage and check a new link. It must be answered. The PC has just used up its sign-ups, so if this phone cannot sign up either, `CF-Connecting-IP` is not reaching the server and everyone shares one limit.
-
-**Not confirmed yet:** that Render passes `CF-Connecting-IP` on to the app. Step 4 is the test.
+3. Check that `/health` says `"login": true` and `"sees_caller_address": true`. If the second one is false, `CF-Connecting-IP` is not reaching the server and everyone shares one limit.
+4. Run `eval/run_abuse_test.py --server https://link-apk-guard.onrender.com`. Every line should say STOPPED.
 
 **What it does not do**
 - It does not prove the caller is the real app: anyone can sign up. Only a service like Play Integrity can, and it needs a Play Store listing.

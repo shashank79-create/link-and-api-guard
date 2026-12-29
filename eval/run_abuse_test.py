@@ -28,9 +28,14 @@ def main() -> int:
 
     # A sleeping free Render server takes about a minute to wake up.
     with httpx.Client(base_url=ap.parse_args().server, timeout=100) as http:
-        if not http.get("/health").json().get("login"):
+        health = http.get("/health").json()
+        if not health.get("login"):
             print("GOT IN   everyone: login is OFF on this server (AUTH_SECRET is not set, or it runs an old version)")
             return 1
+
+        if not health.get("sees_caller_address"):
+            failed += 1
+            print("PROBLEM  the server can't see callers' addresses, so all of them share one limit (CLIENT_IP_HEADER)")
 
         def check(headers: dict | None = None) -> int:
             return http.post("/v1/check", json=LINK, headers=headers).status_code
