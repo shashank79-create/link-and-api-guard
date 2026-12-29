@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.linkapkguard.api.ApiException
-import com.linkapkguard.api.GuardApi
 import com.linkapkguard.settings.GuardSettings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +41,7 @@ class ApkScanViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = ApkUiState(phase = ApkPhase.CHECKING, report = report)
             try {
-                val verdict = GuardApi(GuardSettings(getApplication()).backendUrl).checkApk(report)
+                val verdict = GuardSettings(getApplication()).api().checkApk(report)
                 _state.value = ApkUiState(phase = ApkPhase.VERDICT, report = report, verdict = verdict)
             } catch (e: ApiException) {
                 _state.value = ApkUiState(phase = ApkPhase.ERROR, report = report, error = e.message)

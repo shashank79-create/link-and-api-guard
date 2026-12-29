@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.linkapkguard.MainActivity
-import com.linkapkguard.api.GuardApi
 import com.linkapkguard.browser.Browsers
 import com.linkapkguard.local.GuardDb
 import com.linkapkguard.local.LocalStore
@@ -33,7 +32,7 @@ class InterceptActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 VerdictViewModel(
-                    apiFactory = { GuardApi(settings.backendUrl) },
+                    apiFactory = { settings.api() },
                     local = LocalStore(GuardDb.get(applicationContext).dao()),
                 ) as T
         }

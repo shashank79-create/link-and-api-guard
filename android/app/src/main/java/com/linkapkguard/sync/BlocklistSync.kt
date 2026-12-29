@@ -11,7 +11,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.linkapkguard.api.ApiException
-import com.linkapkguard.api.GuardApi
 import com.linkapkguard.local.BlockedHost
 import com.linkapkguard.local.GuardDb
 import com.linkapkguard.local.Meta
@@ -25,7 +24,7 @@ class BlocklistSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val dao = GuardDb.get(applicationContext).dao()
         val since = dao.meta(KEY_SINCE)?.toDoubleOrNull() ?: 0.0
         return try {
-            val list = GuardApi(GuardSettings(applicationContext).backendUrl).blocklist(since)
+            val list = GuardSettings(applicationContext).api().blocklist(since)
             dao.insertBlocked(list.hosts.map { (host, addedAt) -> BlockedHost(host, addedAt) })
             dao.putMeta(Meta(KEY_SINCE, list.generatedAt.toString()))
             dao.putMeta(Meta(KEY_SYNCED_AT, System.currentTimeMillis().toString()))
