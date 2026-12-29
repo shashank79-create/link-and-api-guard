@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 
 import httpx
 
+from ..access import RateLimiter
+
 log = logging.getLogger(__name__)
 
 ENDPOINT = "https://www.virustotal.com/api/v3/files/{sha256}"
@@ -52,10 +54,13 @@ def parse_vt(data: dict) -> VtReport:
 
 
 class VirusTotalClient:
-    def __init__(self, http: httpx.AsyncClient, api_key: str, timeout_s: float = 4.0):
+    def __init__(self, http: httpx.AsyncClient, api_key: str, timeout_s: float = 4.0,
+                 daily_budget: int = 400):
         self._http = http
         self._key = api_key
         self._timeout = timeout_s
+        self._budget = RateLimiter()
+        self._daily_budget = daily_budget
 
     @property
     def enabled(self) -> bool:
@@ -66,6 +71,9 @@ class VirusTotalClient:
         the file; None if the lookup could not be made (no key, rate limit, error)."""
         sha256 = sha256.lower()
         if not self._key or not SHA256_RE.match(sha256):
+            return None
+        if self._budget.hit("lookups", self._daily_budget, 24 * 3600) is not None:
+            log.warning("VirusTotal daily budget reached")
             return None
         try:
             r = await self._http.get(
