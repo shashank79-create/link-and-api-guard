@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import android.text.format.DateUtils
 import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkManager
+import com.linkapkguard.api.ApiException
 import com.linkapkguard.apk.ApkScanActivity
 import com.linkapkguard.local.GuardDb
 import com.linkapkguard.sync.BlocklistSyncWorker
@@ -76,6 +77,18 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isDefault.value = isDefaultBrowser()
         refreshScamListStatus()
+        wakeServer()
+    }
+
+    /** The free server sleeps when idle, so start it now: the first link then doesn't have to wait. */
+    private fun wakeServer() {
+        lifecycleScope.launch {
+            try {
+                settings.api().health()
+            } catch (e: ApiException) {
+                // Only a head start. A real check reports its own problems.
+            }
+        }
     }
 
     private fun refreshScamListStatus() {
