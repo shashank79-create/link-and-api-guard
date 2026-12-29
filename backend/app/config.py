@@ -17,6 +17,16 @@ class Settings(BaseSettings):
     urlscan_api_key: str = ""
     virustotal_api_key: str = ""
 
+    # App login and rate limits (access.py). Empty = both off, for local use and evaluation only.
+    auth_secret: str = ""
+    # Header the host sets to the caller's real address. Only name one that callers cannot fake
+    # (Render: CF-Connecting-IP; never X-Forwarded-For). Empty = the connection's own address.
+    client_ip_header: str = ""
+    # Stay under the free quotas (urlscan: 100 private scans an hour, VirusTotal: 500 lookups a day)
+    # however many callers there are. Reused and cached answers do not count.
+    urlscan_hourly_budget: int = 80
+    virustotal_daily_budget: int = 400
+
     database_path: Path = BACKEND_DIR / "guard.db"
     # Trained by ml/train_url_model.py. Missing file = rules only.
     model_path: Path = BACKEND_DIR.parent / "ml" / "models" / "url_domain_model.joblib"
