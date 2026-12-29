@@ -56,6 +56,9 @@ def test_health_tells_whether_callers_get_their_own_limit(client):
     r = client.get("/health", headers={"CF-Connecting-IP": "203.0.113.1"})
     assert r.json()["sees_caller_address"] is True and "203.0.113" not in r.text
     assert client.get("/health").json()["sees_caller_address"] is False
+    # Found on the live server: it said yes before the header was configured, seeing only Render's proxy.
+    client.app.state.access = Access(SECRET)
+    assert client.get("/health", headers={"CF-Connecting-IP": "203.0.113.1"}).json()["sees_caller_address"] is False
 
 
 def test_login_works(client):
