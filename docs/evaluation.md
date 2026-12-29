@@ -184,6 +184,21 @@ Earlier hand tests on a real phone (Android, model CPH2629): the official Chrome
 | Tap a shortened link | Sandbox verdict with screenshot in 27–29 s |
 | `example.com` and `sbi-kyc-update.xyz/login` again through the hosted server (Render), with the local server stopped | Same verdicts (Safe; Dangerous 97/100) |
 
+## 5. Abuse test: can a stranger use up the API quotas? (30 Dec 2026)
+
+`eval/run_abuse_test.py` attacks a running server the way someone stealing its quota would. It was run against local servers started with Render's own environment settings; the hosted server had not been updated yet.
+
+| Attack | Before login and limits | Login and limits, first version | Final version |
+|---|---|---|---|
+| Check a link without signing in | Answered | Refused (401) | Refused (401) |
+| Forged login | – | Refused (401) | Refused (401) |
+| 150 checks in a row with one login | All answered | 60 answered, then 429 | 60 answered, then 429 |
+| 50 sign-ups, each faking a new address in `X-Forwarded-For` | – | **50 accepted** | 30 accepted, then 429 |
+
+**What the test found.** The unit tests passed, but the running server let a caller escape every per-address limit. Uvicorn takes the caller's address from `X-Forwarded-For` when it trusts the sender, and Render sets `FORWARDED_ALLOW_IPS=*`, which trusts everyone. The final version ignores that header (`--no-proxy-headers`), reads Cloudflare's `CF-Connecting-IP`, and puts calls without it under one shared limit instead of falling back.
+
+**Limits.** This raises the cost of abuse; it does not end it. A caller with several real addresses can still use up the hourly deep-scan budget (see `backend/README.md`).
+
 ## Reproduce
 
 ```powershell
