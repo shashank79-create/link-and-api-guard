@@ -9,6 +9,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app import access
 from app.access import Access, RateLimiter
 from app.config import get_settings
+from app.services.safe_browsing import ENDPOINT as SAFE_BROWSING, SafeBrowsingClient
 from app.services.urlscan import API, UrlscanClient, UrlscanError
 from app.services.virustotal import ENDPOINT, VirusTotalClient
 
@@ -78,6 +79,21 @@ def test_install_limit_is_per_install(client, monkeypatch):
     first, second = sign_up(client), sign_up(client)  # same address, like two phones on one mobile network
     assert [client.post("/v1/check", json=SAFE, headers=first).status_code for _ in range(3)] == [200, 200, 429]
     assert client.post("/v1/check", json=SAFE, headers=second).status_code == 200
+
+
+def test_daily_check_limit(client, monkeypatch):
+    # 60 a minute alone would allow 86,400 a day, enough to use up Safe Browsing for everyone.
+    monkeypatch.setitem(access.RULES, "check_day", (2, 100, 86400))
+    login = sign_up(client)
+    answers = [client.post("/v1/check", json=SAFE, headers=login) for _ in range(3)]
+    assert [r.status_code for r in answers] == [200, 200, 429]
+    assert "24 hours" in answers[2].json()["detail"]["message"] or "25 hours" in answers[2].json()["detail"]["message"]
+
+
+def test_no_single_address_can_use_up_a_shared_budget():
+    s = get_settings()
+    assert access.RULES["check_day"][1] < s.safe_browsing_daily_budget
+    assert access.RULES["deep_scan"][1] < s.urlscan_hourly_budget
 
 
 def test_address_limit_holds_across_new_sign_ups(client, monkeypatch):
@@ -160,6 +176,11 @@ async def test_server_wide_budgets_stop_outside_calls():
             with pytest.raises(UrlscanError) as e:
                 await urlscan.submit("https://example.com/")
             assert e.value.code == "rate_limited" and scans.call_count == 2
+
+            google = mock.post(SAFE_BROWSING).mock(return_value=httpx.Response(200, json={}))
+            sb = SafeBrowsingClient(http, "key", 1.0, daily_budget=2)
+            assert await _spend(lambda: sb.lookup("https://example.com/"), 3) == [[], [], None]
+            assert google.call_count == 2
 
             vt = VirusTotalClient(http, "key", daily_budget=2)
             results = await _spend(lambda: vt.lookup("a" * 64), 3)
