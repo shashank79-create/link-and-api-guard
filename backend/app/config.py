@@ -22,8 +22,10 @@ class Settings(BaseSettings):
     # Header the host sets to the caller's real address. Only name one that callers cannot fake
     # (Render: CF-Connecting-IP; never X-Forwarded-For). Empty = the connection's own address.
     client_ip_header: str = ""
-    # Stay under the free quotas (urlscan: 100 private scans an hour, VirusTotal: 500 lookups a day)
-    # however many callers there are. Reused and cached answers do not count.
+    # Stay under the free quotas, all callers together (urlscan: 100 private scans an hour, VirusTotal:
+    # 500 lookups a day, Safe Browsing: about 10,000 a day, see your Google Cloud console).
+    # Reused and cached answers do not count.
+    safe_browsing_daily_budget: int = 9000
     urlscan_hourly_budget: int = 80
     virustotal_daily_budget: int = 400
 

@@ -10,6 +10,8 @@ import logging
 
 import httpx
 
+from ..access import RateLimiter
+
 log = logging.getLogger(__name__)
 
 ENDPOINT = "https://safebrowsing.googleapis.com/v4/threatMatches:find"
@@ -17,10 +19,12 @@ THREAT_TYPES = ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE", "POTENTIAL
 
 
 class SafeBrowsingClient:
-    def __init__(self, http: httpx.AsyncClient, api_key: str, timeout_s: float):
+    def __init__(self, http: httpx.AsyncClient, api_key: str, timeout_s: float, daily_budget: int = 9000):
         self._http = http
         self._key = api_key
         self._timeout = timeout_s
+        self._budget = RateLimiter()
+        self._daily_budget = daily_budget
 
     @property
     def enabled(self) -> bool:
@@ -28,6 +32,9 @@ class SafeBrowsingClient:
 
     async def lookup(self, url: str) -> list[str] | None:
         if not self._key:
+            return None
+        if self._budget.hit("lookups", self._daily_budget, 24 * 3600) is not None:
+            log.warning("Safe Browsing daily budget reached")
             return None
         body = {
             "client": {"clientId": "link-apk-guard", "clientVersion": "0.1.0"},

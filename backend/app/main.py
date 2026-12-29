@@ -48,7 +48,8 @@ async def lifespan(app: FastAPI):
         limits=httpx.Limits(keepalive_expiry=240),
     )
     db = ThreatDB(settings.database_path)
-    sb = SafeBrowsingClient(http, settings.google_safe_browsing_api_key, settings.safe_browsing_timeout_s)
+    sb = SafeBrowsingClient(http, settings.google_safe_browsing_api_key, settings.safe_browsing_timeout_s,
+                            settings.safe_browsing_daily_budget)
     rdap = RdapClient(http, settings.rdap_timeout_s)
     model = load_model(settings.model_path)
     app.state.checker = Checker(settings, db, sb.lookup, rdap.domain_age_days, model=model)
@@ -102,7 +103,7 @@ async def register(request: Request) -> dict:
     return {"token": request.app.state.access.new_token()}
 
 
-@app.post("/v1/check", response_model=CheckResult, dependencies=[admit("check")])
+@app.post("/v1/check", response_model=CheckResult, dependencies=[admit("check"), admit("check_day")])
 async def check(body: CheckRequest, request: Request) -> CheckResult:
     try:
         return await request.app.state.checker.check(body.url)
@@ -127,7 +128,7 @@ async def deep_scan_status(scan_id: str, request: Request) -> DeepScanStatus:
     return s
 
 
-@app.get("/v1/deep-scan/{scan_id}/screenshot", dependencies=[admit("read")])
+@app.get("/v1/deep-scan/{scan_id}/screenshot", dependencies=[admit("screenshot")])
 async def deep_scan_screenshot(scan_id: str, request: Request) -> Response:
     """The sandbox's screenshot of the page, proxied so the phone only talks to us."""
     png = await request.app.state.deep.screenshot(scan_id[:64])

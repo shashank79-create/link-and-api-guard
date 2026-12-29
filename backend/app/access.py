@@ -22,9 +22,11 @@ from fastapi import HTTPException, Request
 RULES: dict[str, tuple[int | None, int, int]] = {
     "register": (None, 30, 3600),
     "check": (60, 300, 60),
+    "check_day": (1000, 3000, 86400),  # every new link uses up Safe Browsing quota
     "deep_scan": (20, 40, 3600),
     "apk": (20, 80, 3600),
-    "read": (120, 600, 60),  # scan polling, screenshots, blocklist
+    "screenshot": (30, 120, 3600),  # up to 5 MB each, fetched from urlscan every time
+    "read": (120, 600, 60),  # scan polling, blocklist
 }
 
 
@@ -111,7 +113,8 @@ class Access:
         waits.append(self._limiter.hit(f"{rule}|address|{self._address(request)}", per_address, window_s))
         wait = max((w for w in waits if w is not None), default=None)
         if wait is not None:
-            when = "in a minute" if wait <= 60 else f"in {-(-wait // 60)} minutes"
+            when = ("in a minute" if wait <= 60 else f"in {-(-wait // 60)} minutes" if wait <= 5400
+                    else f"in {-(-wait // 3600)} hours")
             raise HTTPException(
                 status_code=429,
                 detail={"code": "too_many_requests", "message": f"Too many checks. Try again {when}."},
