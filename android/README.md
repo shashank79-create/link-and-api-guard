@@ -12,7 +12,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 .\gradlew testDebugUnitTest assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. By default the app uses the hosted backend at `https://link-apk-guard.onrender.com` (`render.yaml`; the free plan sleeps after 15 idle minutes, so the first check can take ~1 minute). For a local backend (`backend/README.md`), set the server address in the app: `http://10.0.2.2:8000` on the emulator, or on a USB-connected phone run `adb reverse tcp:8000 tcp:8000` and use `http://127.0.0.1:8000`.
+The APK lands in `app/build/outputs/apk/debug/`. By default the app uses the hosted backend at `https://link-apk-guard.onrender.com` (`render.yaml`; the free plan sleeps after 15 idle minutes, see "When the server is slow or unreachable"). For a local backend (`backend/README.md`), set the server address in the app: `http://10.0.2.2:8000` on the emulator, or on a USB-connected phone run `adb reverse tcp:8000 tcp:8000` and use `http://127.0.0.1:8000`.
 
 ## How links get in
 
@@ -41,7 +41,12 @@ Unlike URLCheck, we do not ask to see every installed app: `<queries>` only asks
 4. Buttons: **Go back** (also by tapping outside the card) or **Open / Open anyway**. A Dangerous link asks for confirmation first.
 5. `Browsers.open` always names the target browser's package and never our own, so the link cannot loop back to us.
 
-If the server can't be reached, trusted and blocklisted links still get an answer from the phone. Any other link shows "Couldn't check this link" and the user decides.
+### When the server is slow or unreachable
+
+Trusted and blocklisted links always get their answer from the phone. For any other link:
+- **No connection:** connecting fails within 10 s and the card shows "Couldn't check this link". The user decides.
+- **Sleeping server** (Render's free plan, 15 idle minutes): it connects at once but took 63 s to answer. The app waits up to 90 s for an answer. After 5 s the card says the server may be waking up, and **Go back** works the whole time. Nothing opens by itself until there is a verdict.
+- Opening the app wakes the server, so before a demo, open the app a minute early.
 
 **Daily blocklist sync**: `sync/BlocklistSyncWorker` (WorkManager, needs network) pulls `GET /v1/blocklist?since=…` once a day into Room (`local/GuardDb`), scheduled from `GuardApp`. The setup screen shows "N known scam sites on this phone · updated …" with an **Update now** button. The app never contacts Safe Browsing, urlscan or VirusTotal itself: API keys stay on the server.
 
