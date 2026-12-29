@@ -103,6 +103,22 @@ class GuardApiTest {
     }
 
     @Test
+    fun `a server that refuses while it starts is asked again`() {
+        var asked = 0
+        FakeServer { _, _ -> if (++asked == 1) 502 to "<html>Bad Gateway</html>" else 200 to safe }.use { server ->
+            assertEquals(Verdict.SAFE, runBlocking { api(server).check("https://example.org/") }.verdict)
+        }
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun `a server that never starts is given up on in time`() = FakeServer { _, _ -> 502 to "" }.use { server ->
+        val started = System.nanoTime()
+        assertEquals(502, failureOf(server).httpStatus)
+        assertTrue((System.nanoTime() - started) / 1e9 < 5) // api() allows 5 s
+    }
+
+    @Test
     fun `no connection fails quickly instead of waiting for an answer`() {
         val nobodyListens = ServerSocket(0).use { it.localPort }
         val started = System.nanoTime()

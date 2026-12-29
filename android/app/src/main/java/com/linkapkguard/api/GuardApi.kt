@@ -1,6 +1,7 @@
 package com.linkapkguard.api
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -20,7 +21,7 @@ class GuardApi(
     baseUrl: String,
     /** With no internet the connection itself fails, so this one stays short. */
     private val connectTimeoutMs: Int = 10_000,
-    /** The free server sleeps when idle: it connects at once, then took 63 s to answer. */
+    /** The free server sleeps when idle and took up to 63 s to wake up. */
     private val answerTimeoutMs: Int = 90_000,
     private val loadToken: () -> String? = { null },
     private val saveToken: (String) -> Unit = {},
@@ -84,10 +85,28 @@ class GuardApi(
         return send(method, path, body)
     }
 
-    private suspend fun send(method: String, path: String, body: JSONObject?): JSONObject =
+    /**
+     * Keeps asking while the free server wakes up: Render then either holds a request or refuses
+     * it at once with a 502. Our own server never answers 502 or higher.
+     */
+    private suspend fun send(method: String, path: String, body: JSONObject?): JSONObject {
+        val giveUpAt = System.nanoTime() + answerTimeoutMs * 1_000_000L
+        var leftMs = answerTimeoutMs
+        while (true) {
+            try {
+                return sendOnce(method, path, body, leftMs)
+            } catch (e: ApiException) {
+                leftMs = ((giveUpAt - System.nanoTime()) / 1_000_000).toInt() - RETRY_MS
+                if (e.httpStatus < 502 || leftMs <= 0) throw e
+                delay(RETRY_MS.toLong())
+            }
+        }
+    }
+
+    private suspend fun sendOnce(method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject =
         withContext(Dispatchers.IO) {
             val conn = try {
-                open(method, base + path)
+                open(method, base + path, timeoutMs)
             } catch (e: Exception) {
                 throw ApiException("bad_server_url", "The server address in Settings is not valid.")
             }
@@ -114,13 +133,13 @@ class GuardApi(
             }
         }
 
-    private fun open(method: String, url: String): HttpURLConnection {
+    private fun open(method: String, url: String, timeoutMs: Int = answerTimeoutMs): HttpURLConnection {
         val u = URL(url)
         require(u.protocol == "http" || u.protocol == "https")
         return (u.openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = connectTimeoutMs
-            readTimeout = answerTimeoutMs
+            readTimeout = timeoutMs
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json, image/png")
             loadToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
@@ -140,6 +159,7 @@ class GuardApi(
     }
 
     companion object {
+        private const val RETRY_MS = 2_000
         private const val MAX_JSON_BYTES = 256 * 1024
         private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
     }
