@@ -30,12 +30,13 @@ On when `AUTH_SECRET` is set. Any hosted server needs it; `render.yaml` has Rend
 | Limit | Per app install | Per network address |
 |---|---|---|
 | Sign-ups | – | 30 an hour |
-| Link checks | 60 a minute | 300 a minute |
+| Link checks | 60 a minute, 1,000 a day | 300 a minute, 3,000 a day |
 | Deep scans | 20 an hour | 40 an hour |
 | APK checks | 20 an hour | 80 an hour |
-| Scan polling, screenshots, blocklist | 120 a minute | 600 a minute |
+| Screenshots | 30 an hour | 120 an hour |
+| Scan polling, blocklist | 120 a minute | 600 a minute |
 
-Whatever the number of callers, the server also starts at most 80 urlscan scans an hour (quota: 100) and 400 VirusTotal lookups a day (quota: 500). Reused and cached answers do not count. Past that, a deep scan returns `rate_limited`, and an APK check goes on without VirusTotal and says so.
+For all callers together, the server also stops at 80 urlscan scans an hour (quota: 100), 400 VirusTotal lookups a day (quota: 500) and 9,000 Safe Browsing lookups a day (quota: about 10,000; check yours in the Google Cloud console). Reused and cached answers do not count. Past that, a deep scan returns `rate_limited`, and link and APK checks go on without that service and say so. The settings are `URLSCAN_HOURLY_BUDGET`, `VIRUSTOTAL_DAILY_BUDGET` and `SAFE_BROWSING_DAILY_BUDGET`.
 
 **Why it is built this way**
 - **No secret in the app.** A key shipped in an APK can be extracted by anyone. Each install gets its own random id instead, signed by the server with HMAC-SHA256.
@@ -47,11 +48,15 @@ Whatever the number of callers, the server also starts at most 80 urlscan scans 
 1. Install the new app build. It also works with a server that has no login.
 2. Merge to `main`. Render redeploys, generates `AUTH_SECRET` and sets the rest from `render.yaml`. If the service was not created from the Blueprint, set the two variables and the start command in the dashboard.
 3. Check that `/health` says `"login": true`, then run `eval/run_abuse_test.py --server https://link-apk-guard.onrender.com`. Every line should say STOPPED.
-4. Right after that, check a new link on a phone on mobile data. It must still be answered: that shows the limits count each network separately.
+4. Right after that, take a phone on mobile data, clear the app's storage and check a new link. It must be answered. The PC has just used up its sign-ups, so if this phone cannot sign up either, `CF-Connecting-IP` is not reaching the server and everyone shares one limit.
+
+**Not confirmed yet:** that Render passes `CF-Connecting-IP` on to the app. Step 4 is the test.
 
 **What it does not do**
 - It does not prove the caller is the real app: anyone can sign up. Only a service like Play Integrity can, and it needs a Play Store listing.
-- An attacker with a few addresses can still use up the hourly budget. Deep scans then stop for everyone until the hour is over; fast checks keep working.
+- An attacker with a few addresses can still use up a shared budget. Deep scans then stop for everyone until the hour is over; fast checks keep working.
+- All counts live in memory and start again when the server restarts. Render's free plan stops the server after 15 idle minutes, so someone patient gets fresh limits. The outside services' own quotas are the final ceiling.
+- Domain-age lookups (RDAP) have no key or shared budget; only the link-check limits bound them.
 - One login cannot be cancelled on its own. Changing `AUTH_SECRET` cancels all of them, and the apps sign up again by themselves.
 
 ### Fast check (layers 0–2)
@@ -154,7 +159,7 @@ When the ML model exists (`ml/`), it plugs in through `scoring.UrlModel`; the mo
 
 - User reports + review queue
 - Server-side APK analysis (Androguard) for hidden launcher icons; it would need the APK uploaded, which we avoid for now
-- Redis cache and Postgres. Rate-limit counters live in one process's memory and reset when it restarts
+- Redis cache and Postgres. Either would let the rate-limit counts survive a restart
 - Play Integrity, to tell the real app from a script
 - A size limit on request bodies
 - Cloaking: some phishing pages show scanners a harmless page, so a deep-scan Safe is not a guarantee

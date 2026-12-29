@@ -193,11 +193,11 @@ Earlier hand tests on a real phone (Android, model CPH2629): the official Chrome
 | Check a link without signing in | Answered | Refused (401) | Refused (401) |
 | Forged login | – | Refused (401) | Refused (401) |
 | 150 checks in a row with one login | All answered | 60 answered, then 429 | 60 answered, then 429 |
-| 50 sign-ups, each faking a new address in `X-Forwarded-For` | – | **50 accepted** | 30 accepted, then 429 |
+| 50 sign-ups, each faking a new address in `X-Forwarded-For` | – | **50 accepted** | 29 accepted, then 429 (30 with the sign-up before it) |
 
 **What the test found.** The unit tests passed, but the running server let a caller escape every per-address limit. Uvicorn takes the caller's address from `X-Forwarded-For` when it trusts the sender, and Render sets `FORWARDED_ALLOW_IPS=*`, which trusts everyone. The final version ignores that header (`--no-proxy-headers`), reads Cloudflare's `CF-Connecting-IP`, and puts calls without it under one shared limit instead of falling back.
 
-**Limits.** This raises the cost of abuse; it does not end it. A caller with several real addresses can still use up the hourly deep-scan budget (see `backend/README.md`).
+**Limits.** This raises the cost of abuse; it does not end it. A caller with several real addresses can still use up the hourly deep-scan budget, and the counts start again when the server restarts (see `backend/README.md`). The daily limit on link checks and the shared budgets are covered by unit tests with fake services, not by this attack, because it would spend real quota.
 
 ## Reproduce
 
@@ -223,4 +223,4 @@ un_apk_eval.py run --server http://127.0.0.1:8000
 
 Writes `eval/results/apk_eval_summary.json`; per-sample rows stay in `eval/data/`.
 
-For a before/after comparison, run two servers (old code on another port) and pass `--feed <file> --tag before|after` to `run_link_eval.py`; keep under urlscan's 100 private scans per hour, or re-run refused scans with `eval/retry_rate_limited.py`. Results: `eval/results/link_eval_summary_before.json` and `_after.json`.
+For a before/after comparison, run two servers (old code on another port) and pass `--feed <file> --tag before|after` to `run_link_eval.py`; keep under urlscan's 100 private scans per hour (each server stops itself at 80; set `URLSCAN_HOURLY_BUDGET` to change that), or re-run refused scans with `eval/retry_rate_limited.py`. Results: `eval/results/link_eval_summary_before.json` and `_after.json`.
