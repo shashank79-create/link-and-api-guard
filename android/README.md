@@ -44,8 +44,8 @@ Unlike URLCheck, we do not ask to see every installed app: `<queries>` only asks
 ### When the server is slow or unreachable
 
 Trusted and blocklisted links always get their answer from the phone. For any other link:
-- **No connection:** connecting fails within 10 s and the card shows "Couldn't check this link". The user decides.
-- **Sleeping server** (Render's free plan, 15 idle minutes): it connects at once but took 63 s to answer. The app waits up to 90 s for an answer. After 5 s the card says the server may be waking up, and **Go back** works the whole time. Nothing opens by itself until there is a verdict.
+- **No connection:** the check fails at once without internet, and after 10 s per server address if nothing responds. The card shows "Couldn't check this link" and the user decides.
+- **Sleeping server** (Render's free plan, 15 idle minutes): waking up took 45 to 63 s on 30 Dec 2026. Until then Render either holds a request or refuses it at once with a 502. So the app waits for the answer, asks again 2 s after a 502, and gives up after 90 s. After 5 s the card says the server may be waking up, and **Go back** works the whole time. Nothing opens by itself until there is a verdict.
 - Opening the app wakes the server, so before a demo, open the app a minute early.
 
 **Daily blocklist sync**: `sync/BlocklistSyncWorker` (WorkManager, needs network) pulls `GET /v1/blocklist?since=…` once a day into Room (`local/GuardDb`), scheduled from `GuardApp`. The setup screen shows "N known scam sites on this phone · updated …" with an **Update now** button. The app never contacts Safe Browsing, urlscan or VirusTotal itself: API keys stay on the server.
