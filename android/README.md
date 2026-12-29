@@ -63,6 +63,10 @@ Only that report goes to `POST /v1/apk/check`; the file never leaves the phone. 
 
 The app never installs anything (it has no `REQUEST_INSTALL_PACKAGES` permission). For a Safe file it tells the user to open it again with Package installer.
 
+## Signing in to the server
+
+The app ships no key or password. The first time the server answers `401 login_required`, `GuardApi` calls `POST /v1/register`, stores the random login it gets and repeats the request. The user never sees this. The login is sent only to the server that issued it: changing the server address deletes it. If the server says there were too many checks, the card shows that message.
+
 ## Security notes
 
 - Release builds allow HTTPS only (`res/xml/network_security_config.xml`). Debug builds allow http so the local backend works.
@@ -76,4 +80,3 @@ The app never installs anything (it has no `REQUEST_INSTALL_PACKAGES` permission
 - Hidden-launcher-icon check for APKs (needs manifest intent-filter parsing)
 - A harmless demo APK with SMS + Accessibility declarations for the "fake challan.apk" demo scenario
 - Custom Tabs service (so apps that open links in Custom Tabs also come through us), tracker-parameter stripping
-- Authentication between app and server

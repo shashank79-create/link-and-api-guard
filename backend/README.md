@@ -12,9 +12,47 @@ copy .env.example .env   # add your Google Safe Browsing and urlscan.io keys
 .venv\Scripts\uvicorn app.main:app --reload
 ```
 
-Docs at http://127.0.0.1:8000/docs. Tests: `.venv\Scripts\python -m pytest`. `GET /health` shows which of Safe Browsing, the ML model and the deep scan are active.
+Docs at http://127.0.0.1:8000/docs. Tests: `.venv\Scripts\python -m pytest`. `GET /health` shows whether login is on, and which of Safe Browsing, the ML model, the deep scan and VirusTotal are active.
 
 ## API
+
+### Login and limits (`access.py`)
+
+On when `AUTH_SECRET` is set. Any hosted server needs it; `render.yaml` has Render generate one. Leave it empty on your own PC (the scripts in `eval/` expect that).
+
+`POST /v1/register` returns `{"token": "<random id>.<signature>"}`. The phone sends it as `Authorization: Bearer <token>` on every other `/v1` call. `/health` stays open for Render's health checks.
+
+| Problem | Answer |
+|---|---|
+| No login, or one we did not sign | `401`, `code: login_required`. The app signs up again and retries once. |
+| Over a limit | `429`, `code: too_many_requests`, with `Retry-After` and a message the app shows |
+
+| Limit | Per app install | Per network address |
+|---|---|---|
+| Sign-ups | – | 30 an hour |
+| Link checks | 60 a minute | 300 a minute |
+| Deep scans | 20 an hour | 40 an hour |
+| APK checks | 20 an hour | 80 an hour |
+| Scan polling, screenshots, blocklist | 120 a minute | 600 a minute |
+
+Whatever the number of callers, the server also starts at most 80 urlscan scans an hour (quota: 100) and 400 VirusTotal lookups a day (quota: 500). Reused and cached answers do not count. Past that, a deep scan returns `rate_limited`, and an APK check goes on without VirusTotal and says so.
+
+**Why it is built this way**
+- **No secret in the app.** A key shipped in an APK can be extracted by anyone. Each install gets its own random id instead, signed by the server with HMAC-SHA256.
+- **No accounts stored.** The signature proves the login, so it survives Render's free plan wiping the disk. The id is random and says nothing about the phone or its user.
+- **Two counters.** Many phones on a mobile network share one address, so the address limit alone would punish strangers. The install limit alone could be dodged by signing up again.
+- **The real address** comes from `CLIENT_IP_HEADER`. On Render that is `CF-Connecting-IP`: Cloudflare refuses requests that try to fake it (tested 30 Dec 2026). `X-Forwarded-For` can be faked, so it is never used: hosted servers must run uvicorn with `--no-proxy-headers` (as `render.yaml` does), because uvicorn reads that header by default. The flag also keeps callers' addresses out of the access log; the limiter holds them in memory only.
+
+**Turning it on for the hosted server** (the order matters: app builds from before 30 Dec 2026 cannot sign in and will ask to be updated)
+1. Install the new app build. It also works with a server that has no login.
+2. Merge to `main`. Render redeploys, generates `AUTH_SECRET` and sets the rest from `render.yaml`. If the service was not created from the Blueprint, set the two variables and the start command in the dashboard.
+3. Check that `/health` says `"login": true`, then run `eval/run_abuse_test.py --server https://link-apk-guard.onrender.com`. Every line should say STOPPED.
+4. Right after that, check a new link on a phone on mobile data. It must still be answered: that shows the limits count each network separately.
+
+**What it does not do**
+- It does not prove the caller is the real app: anyone can sign up. Only a service like Play Integrity can, and it needs a Play Store listing.
+- An attacker with a few addresses can still use up the hourly budget. Deep scans then stop for everyone until the hour is over; fast checks keep working.
+- One login cannot be cancelled on its own. Changing `AUTH_SECRET` cancels all of them, and the apps sign up again by themselves.
 
 ### Fast check (layers 0–2)
 
@@ -116,6 +154,8 @@ When the ML model exists (`ml/`), it plugs in through `scoring.UrlModel`; the mo
 
 - User reports + review queue
 - Server-side APK analysis (Androguard) for hidden launcher icons; it would need the APK uploaded, which we avoid for now
-- Redis cache, Postgres, rate limiting, auth between app and backend
+- Redis cache and Postgres. Rate-limit counters live in one process's memory and reset when it restarts
+- Play Integrity, to tell the real app from a script
+- A size limit on request bodies
 - Cloaking: some phishing pages show scanners a harmless page, so a deep-scan Safe is not a guarantee
 - Better ML training data: safe URLs with paths and subdomains (see `ml/README.md`)
