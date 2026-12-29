@@ -156,7 +156,7 @@ private fun ServerCard(initialUrl: String, onChanged: (String) -> Unit) = Sectio
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(onClick = {
-        status = "Testing…"
+        status = "Testing… A sleeping server can take a minute."
         scope.launch {
             status = try {
                 val h = GuardApi(url).health()

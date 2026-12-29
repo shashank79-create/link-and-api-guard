@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import com.linkapkguard.api.Verdict
 import com.linkapkguard.intercept.DeepPhase
 import com.linkapkguard.intercept.Phase
 import com.linkapkguard.intercept.VerdictUiState
+import kotlinx.coroutines.delay
 
 /**
  * The card shown over the app the link came from:
@@ -116,6 +118,24 @@ private fun Checking(url: String) {
         Text("Checking link…", style = MaterialTheme.typography.titleMedium)
     }
     UrlLine(url)
+    SlowServerNote(url)
+}
+
+/** Explains a long wait once an answer is overdue. [check] is what is being checked: a new one starts over. */
+@Composable
+internal fun SlowServerNote(check: Any?) {
+    var overdue by remember(check) { mutableStateOf(false) }
+    LaunchedEffect(check) {
+        delay(5_000)
+        overdue = true
+    }
+    if (overdue) {
+        Text(
+            "Still checking. The server may be waking up, which can take a minute.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

@@ -60,6 +60,7 @@ fun ApkVerdictScreen(state: ApkUiState, onClose: () -> Unit) {
                     ApkPhase.CHECKING -> {
                         Progress("Checking the app…")
                         AppIdentity(state)
+                        SlowServerNote(state.report)
                     }
                     ApkPhase.ERROR -> {
                         Text("Couldn't check this app", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
