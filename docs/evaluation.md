@@ -186,7 +186,7 @@ Earlier hand tests on a real phone (Android, model CPH2629): the official Chrome
 
 ## 5. Abuse test: can a stranger use up the API quotas? (30 Dec 2026)
 
-`eval/run_abuse_test.py` attacks a running server the way someone stealing its quota would. It was run against local servers started with Render's own environment settings; the hosted server had not been updated yet.
+`eval/run_abuse_test.py` attacks a running server the way someone stealing its quota would. The table is from local servers started with Render's own environment settings. After the update went live, the same attack on the hosted server gave the same result: 60 checks answered, and sign-ups cut off at 30 in the hour. Before that, the hosted server answered anyone without a login.
 
 | Attack | Before login and limits | Login and limits, first version | Final version |
 |---|---|---|---|
