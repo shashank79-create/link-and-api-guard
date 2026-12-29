@@ -3,6 +3,9 @@ package com.linkapkguard
 import com.linkapkguard.api.ApiException
 import com.linkapkguard.api.GuardApi
 import com.linkapkguard.api.Verdict
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -105,6 +108,26 @@ class GuardApiTest {
         val started = System.nanoTime()
         assertEquals("offline", failureOf(GuardApi("http://127.0.0.1:$nobodyListens")).code)
         assertTrue((System.nanoTime() - started) / 1e9 < 10)
+    }
+
+    @Test
+    fun `a check replaced by a newer link never reports its late failure`() = FakeServer { _, _ ->
+        Thread.sleep(600)
+        429 to """{"detail":{"code":"too_many_requests","message":"Wait."}}"""
+    }.use { server ->
+        var reported: String? = null
+        runBlocking {
+            val replaced = launch {
+                try {
+                    api(server).check("https://example.org/")
+                } catch (e: ApiException) {
+                    reported = e.code
+                }
+            }
+            delay(200) // it has been sent and is waiting for the answer
+            replaced.cancelAndJoin()
+        }
+        assertNull(reported)
     }
 
     private fun failureOf(server: FakeServer) = failureOf(api(server))

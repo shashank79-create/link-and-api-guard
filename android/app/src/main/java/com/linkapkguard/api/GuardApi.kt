@@ -1,6 +1,7 @@
 package com.linkapkguard.api
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -109,6 +110,7 @@ class GuardApi(
                 throw ApiException("offline", "Can't reach the Link & APK Guard server.")
             } finally {
                 conn.disconnect()
+                ensureActive() // replaced by a newer link: its late failure must not land on that link's card
             }
         }
 
