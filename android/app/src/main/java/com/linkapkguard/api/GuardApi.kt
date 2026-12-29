@@ -17,7 +17,10 @@ import java.net.URLEncoder
  */
 class GuardApi(
     baseUrl: String,
-    private val timeoutMs: Int = 10_000,
+    /** With no internet the connection itself fails, so this one stays short. */
+    private val connectTimeoutMs: Int = 10_000,
+    /** The free server sleeps when idle: it connects at once, then took 63 s to answer. */
+    private val answerTimeoutMs: Int = 90_000,
     private val loadToken: () -> String? = { null },
     private val saveToken: (String) -> Unit = {},
 ) {
@@ -114,8 +117,8 @@ class GuardApi(
         require(u.protocol == "http" || u.protocol == "https")
         return (u.openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
+            connectTimeout = connectTimeoutMs
+            readTimeout = answerTimeoutMs
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json, image/png")
             loadToken()?.let { setRequestProperty("Authorization", "Bearer $it") }

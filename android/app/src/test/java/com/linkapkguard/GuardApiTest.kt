@@ -2,9 +2,11 @@ package com.linkapkguard
 
 import com.linkapkguard.api.ApiException
 import com.linkapkguard.api.GuardApi
+import com.linkapkguard.api.Verdict
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
@@ -14,8 +16,8 @@ import java.net.Socket
 import java.util.Collections
 import kotlin.concurrent.thread
 
-/** How the app signs in, tested over a real local connection. */
-class GuardApiLoginTest {
+/** How the app talks to the server: signing in and waiting, tested over a real local connection. */
+class GuardApiTest {
 
     private val safe = """{"verdict":"safe","score":0,"reasons":[],"layer":0,"domain":"example.org"}"""
     private val loginRequired = 401 to """{"detail":{"code":"login_required","message":"Sign in."}}"""
@@ -23,7 +25,7 @@ class GuardApiLoginTest {
     private var savedToken: String? = null
 
     private fun api(server: FakeServer) =
-        GuardApi(server.url, timeoutMs = 5_000, loadToken = { savedToken }, saveToken = { savedToken = it })
+        GuardApi(server.url, answerTimeoutMs = 5_000, loadToken = { savedToken }, saveToken = { savedToken = it })
 
     /** Accepts only [valid]; sign-up hands it out. */
     private fun loginServer(valid: String) = FakeServer { path, auth ->
@@ -88,9 +90,28 @@ class GuardApiLoginTest {
         assertNull(savedToken)
     }
 
-    private fun failureOf(server: FakeServer): ApiException {
+    @Test
+    fun `a server that connects but answers late still gives a verdict`() = FakeServer { _, _ ->
+        Thread.sleep(1_000) // like the free server waking up
+        200 to safe
+    }.use { server ->
+        val api = GuardApi(server.url, connectTimeoutMs = 200)
+        assertEquals(Verdict.SAFE, runBlocking { api.check("https://example.org/") }.verdict)
+    }
+
+    @Test
+    fun `no connection fails quickly instead of waiting for an answer`() {
+        val nobodyListens = ServerSocket(0).use { it.localPort }
+        val started = System.nanoTime()
+        assertEquals("offline", failureOf(GuardApi("http://127.0.0.1:$nobodyListens")).code)
+        assertTrue((System.nanoTime() - started) / 1e9 < 10)
+    }
+
+    private fun failureOf(server: FakeServer) = failureOf(api(server))
+
+    private fun failureOf(api: GuardApi): ApiException {
         try {
-            runBlocking { api(server).check("https://example.org/") }
+            runBlocking { api.check("https://example.org/") }
         } catch (e: ApiException) {
             return e
         }
