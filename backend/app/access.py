@@ -102,6 +102,10 @@ class Access:
         # One home or phone gets a whole IPv6 /64, so count that as one address.
         return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
 
+    def sees_address(self, request: Request) -> bool:
+        """False means every caller shares the "unknown" limit: CLIENT_IP_HEADER is not arriving."""
+        return self._address(request) != "unknown"
+
     def admit(self, request: Request, rule: str) -> None:
         """Raise 401 without a valid login, 429 over a limit. Does nothing while login is off."""
         if not self.enabled:

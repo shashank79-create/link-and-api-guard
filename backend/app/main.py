@@ -90,6 +90,7 @@ async def health(request: Request) -> dict:
     return {
         "status": "ok",
         "login": request.app.state.access.enabled,
+        "sees_caller_address": request.app.state.access.sees_address(request),
         "safe_browsing": request.app.state.safe_browsing_enabled,
         "ml_model": request.app.state.model_loaded,
         "deep_scan": request.app.state.urlscan_enabled,

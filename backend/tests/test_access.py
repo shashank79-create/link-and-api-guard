@@ -52,6 +52,12 @@ def test_health_stays_open_and_reports_login(client):
     assert r.status_code == 200 and r.json()["login"] is True
 
 
+def test_health_tells_whether_callers_get_their_own_limit(client):
+    r = client.get("/health", headers={"CF-Connecting-IP": "203.0.113.1"})
+    assert r.json()["sees_caller_address"] is True and "203.0.113" not in r.text
+    assert client.get("/health").json()["sees_caller_address"] is False
+
+
 def test_login_works(client):
     assert client.post("/v1/check", json=SAFE, headers=sign_up(client)).json()["verdict"] == "safe"
 
