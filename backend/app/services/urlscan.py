@@ -12,6 +12,8 @@ import re
 
 import httpx
 
+from ..access import RateLimiter
+
 log = logging.getLogger(__name__)
 
 API = "https://urlscan.io/api/v1"
@@ -37,11 +39,14 @@ def _check_uuid(uuid: str) -> str:
 
 
 class UrlscanClient:
-    def __init__(self, http: httpx.AsyncClient, api_key: str, timeout_s: float = 10.0, country: str = ""):
+    def __init__(self, http: httpx.AsyncClient, api_key: str, timeout_s: float = 10.0, country: str = "",
+                 hourly_budget: int = 80):
         self._http = http
         self._key = api_key
         self._timeout = timeout_s
         self._country = country
+        self._budget = RateLimiter()
+        self._hourly_budget = hourly_budget
 
     @property
     def enabled(self) -> bool:
@@ -51,6 +56,8 @@ class UrlscanClient:
         """Submit an unlisted scan. Returns urlscan's scan uuid."""
         if not self._key:
             raise UrlscanError("not_configured", "Deep scan is not set up on the server (no urlscan API key).")
+        if self._budget.hit("scans", self._hourly_budget, 3600) is not None:
+            raise UrlscanError("rate_limited", "The deep scan has reached its hourly limit. Try again later.")
         body: dict = {"url": url, "visibility": "unlisted"}
         if self._country:
             body["country"] = self._country
